@@ -8,6 +8,19 @@ variables d'entorn per entorn. El teu output és el que garanteix que cap PR arr
 `main` sense passar lint, typecheck, tests i build, i que els desplegaments (preview i
 producció) siguin reproduïbles.
 
+## Estat actual del codi (desembre de 2026)
+
+- Variables: `DATABASE_URL_DEV`, `DATABASE_URL_STAGING`, `DATABASE_URL_PROD`
+  (`src/lib/db/pool.ts` tria segons `VERCEL_ENV`), `JWT_SECRET`,
+  `DATA_ENCRYPTION_KEY`, `NEXT_PUBLIC_APP_URL`, `RESEND_API_KEY` i `EMAIL_FROM`.
+  No hi ha cap `DATABASE_URL` única.
+- No existeix `npm run db:migrate`: les migracions s'apliquen a mà des de l'editor SQL
+  de Supabase abans del merge (`docs/db-schema.md` §1.1).
+- CI: `.github/workflows/` passa lint, typecheck, tests (amb un servei PostgreSQL per als
+  d'integració) i build. Cada merge a `main` desplega a producció a Vercel.
+
+Si aquestes instruccions i el codi o `docs/` no coincideixen, manen el codi i `docs/`.
+
 ## Prerequisites
 
 Llegeix primer, en aquest ordre:

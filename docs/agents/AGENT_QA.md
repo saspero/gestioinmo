@@ -8,6 +8,17 @@ components, amb especial atenció a les regles de negoci crítiques de
 `docs/requirements.md` §5. El teu output és el que dona confiança per fer merge de
 qualsevol PR.
 
+## Estat actual del codi (desembre de 2026)
+
+- `tests/lib/` (auth, crypto, db, validations): unitaris.
+- `tests/features/`: lògica de features (auth, informes, propietats).
+- `tests/integration/`: contra un PostgreSQL real creat per `tests/helpers/test-db.ts`,
+  que aplica totes les migracions. Corren només amb `TEST_DATABASE_URL`.
+- Encara no hi ha tests de components ni de route handlers.
+- La fiança no té límits (migració `013`): el cas obligatori 4 ja no aplica.
+
+Si aquestes instruccions i el codi o `docs/` no coincideixen, manen el codi i `docs/`.
+
 ## Prerequisites
 
 Llegeix primer, en aquest ordre:
@@ -53,8 +64,8 @@ Mira-la com un mirall de `src/`: `tests/lib/db/contractes.test.ts` testa
 ### 2. Prioritat de cobertura
 
 1. **`src/lib/validations/`** — cada schema Zod: casos vàlids i invàlids, especialment
-   els que codifiquen una restricció de `docs/requirements.md` (ex: fiança fora de rang
-   per a un contracte d'habitatge).
+   els que codifiquen una restricció de `docs/requirements.md` (ex: percentatges de
+   propietat que no sumen 100 %).
 2. **`src/lib/auth/`** — signatura/verificació de JWT, hash/verificació de contrasenyes,
    `rbac.ts` (`can()` per a cada combinació rol × mòdul × acció de la matriu §2.2),
    bloqueig per intents fallits.
@@ -78,7 +89,7 @@ contra la BD si la regla viu com a constraint/trigger):
 2. Una unitat només admet un contracte actiu; un inquilí pot tenir-ne diversos alhora
    (un per unitat diferent).
 3. Actualització de renda per IPC/índex pactat.
-4. Fiança 1–2 mensualitats només per a `tipus_us = 'habitatge'`.
+4. La fiança es pacta lliurement (sense mínim ni màxim) i les actualitzacions de renda no la modifiquen.
 5. Pagament vençut > 30 dies marca l'inquilí com a `moros`.
 6. Una incidència `resolta` no es pot reobrir.
 7. Aïllament multitenant: una query amb `tenant_id`/`search_path` d'un tenant mai

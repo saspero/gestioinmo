@@ -1,7 +1,8 @@
 # Gestinmo — Esquema de base de dades
 
 Font de veritat de l'esquema PostgreSQL. Generat a partir de [`CLAUDE.md`](../CLAUDE.md) i
-[`docs/requirements.md`](requirements.md) per l'agent Database Engineer. Els agents **API
+[`docs/requirements.md`](requirements.md) per l'agent Database Engineer, i contrastat el
+desembre de 2026 amb l'esquema real que creen les migracions `001`-`025`. Els agents **API
 Engineer** i **Auth Specialist** han de llegir aquest document abans d'escriure cap query.
 
 ---
@@ -26,57 +27,58 @@ Cada agència (tenant) té el seu propi schema PostgreSQL, `tenant_{uuid}`, amb 
 completa de les taules de domini. Les úniques taules que conviuen entre totes les
 agències són les de `public` (tenants, usuaris interns i sessions).
 
-### 1.1 Com estan escrites les migracions
+### 1.1 Migracions
 
-- **`001_tenants.sql`, `002_auth.sql`, `010_rls.sql`** — qualifiquen totes les taules com
-  a `public.*` explícitament. S'executen **una única vegada**, en el desplegament inicial.
-- **`003_propietats.sql` a `008_auditoria.sql`** — defineixen taules **sense qualificar
-  l'schema** (`CREATE TABLE IF NOT EXISTS propietats (...)`, no `tenant_xxx.propietats`).
-  Depenen del `search_path` actiu de la connexió. **No s'executen mai contra `public`**:
-  només s'executen quan es provisiona un tenant nou, amb el `search_path` apuntant al seu
-  schema.
-- **`009_indexes.sql`** — mixt: primer bloc qualificat (`public.*`), segon bloc sense
-  qualificar (schema de tenant).
+Hi ha dos tipus de migració:
 
-Aquest disseny és el que demana `AGENT_DATABASE.md`: *"Cada migració ha de funcionar
-tant per al schema `public` com per als schemas de tenant. Usa la variable `search_path`
-o qualifica les taules amb el schema explícit."*
+- **Globals** (schema `public`, una sola vegada per base de dades): qualifiquen les taules
+  com a `public.*`.
+- **De tenant**: defineixen taules **sense qualificar l'schema** i depenen del
+  `search_path`. Mai s'executen contra `public`: s'executen a cada `tenant_{uuid}`.
+
+| Migració | Abast | Què fa |
+|---|---|---|
+| `001_tenants` | Global | `public.tenants` i `public.update_updated_at()` |
+| `002_auth` | Global | `public.tenant_users`, `public.tenant_user_sessions`, ENUM `rol_usuari` |
+| `003_propietats` | Tenant | `propietats`, `unitats` |
+| `004_persones` | Tenant | `persones`, `propietat_propietaris` i el trigger de suma 100 % |
+| `005_contractes` | Tenant | `contractes`, `contracte_inquilins`, sincronització de l'estat de la unitat, baixes protegides |
+| `006_pagaments` | Tenant | `remeses`, `pagaments`, `liquidacions`, mora automàtica |
+| `007_incidencies` | Tenant | `incidencies`, `incidencia_comentaris`, `incidencia_adjunts` |
+| `008_auditoria` | Tenant | `auditoria` i `registra_auditoria()` |
+| `009_indexes` | Mixt | Índexs de `public` i del tenant |
+| `010_rls` | Global | RLS a les taules de `public` i intent d'activar `pgaudit` |
+| `011_tenant_despeses` | Tenant | `despeses` |
+| `012_extensions_schema` | Global | Mou `pgcrypto` i `pg_trgm` a l'schema `extensions` |
+| `013_contractes_fianca_lliure` | Tenant | Treu els límits de la fiança |
+| `014_canvi_contrasenya_obligatori` | Global | `tenant_users.canvi_contrasenya_obligatori` |
+| `015_pagaments_marge_venciment` | Tenant | 5 dies de marge abans de marcar un rebut com a vençut |
+| `016_programar_pagaments_vencuts` | Global | Tasca nocturna de `pg_cron` per a tots els tenants |
+| `017_persones_juridiques` | Tenant | Persones jurídiques i representant legal |
+| `018_propietats_camps_per_tipus` | Tenant | Tipus `parking` i camps propis de cada tipus |
+| `019_documents` | Tenant | `documents`, `document_parts` |
+| `020_unitat_unica` | Tenant | Unitat única per a les propietats que no són edificis |
+| `021_contractes_pactes` | Tenant | Pactes, `contracte_conceptes`, `contracte_garanties` |
+| `022_rebuts_linies` | Tenant | `pagaments.periode`, `pagament_linies` |
+| `023_liquidacions` | Tenant | IVA i pagament de liquidacions, `liquidacio_linies`, comissió per propietat |
+| `024_rls_totes_taules` | Tenant | RLS a totes les taules del tenant |
+| `025_recuperacio_contrasenya` | Global | `public.tenant_user_password_resets` |
+
+**Afegir una migració nova**: si és de tenant, s'afegeix a `MIGRACIONS_TENANT`
+(`src/lib/db/tenants.ts`) perquè la rebin els tenants nous; si és global, a
+`tests/helpers/test-db.ts`. A Supabase s'aplica a mà des de l'editor SQL abans de fer
+el merge del codi que la fa servir: les globals un cop, i les de tenant a cada schema amb
+`SET search_path TO "tenant_…", public, extensions;` al davant, sense `BEGIN`/`COMMIT`
+propis (l'editor ja ho executa tot en una transacció).
 
 ### 1.2 Provisioning d'un tenant nou
 
-Implementat a `src/lib/db/tenants.ts` i invocat amb `npm run tenant:create`. El
-`search_path` inclou també `extensions`, on `012_extensions_schema.sql` centralitza
-`pgcrypto` i `pg_trgm`: les extensions són úniques per base de dades i, creades des d'un
-tenant, quedarien dins el seu schema i fora de l'abast de la resta. Aquesta migració és
-global i s'ha d'aplicar abans de provisionar. Darrere de `009_indexes.sql` també
-s'executen `011_tenant_despeses.sql` i `013_contractes_fianca_lliure.sql`. `014_canvi_contrasenya_obligatori.sql` és global, com la 012.
-
-Seqüència:
-
-```sql
--- 1. Alta del tenant (schema public)
-INSERT INTO public.tenants (nom, slug) VALUES ('Agència Exemple', 'agencia-exemple')
-  RETURNING id;
--- suposem id = 3f2a...
-
--- 2. Crear l'schema del tenant
-CREATE SCHEMA IF NOT EXISTS tenant_3f2a...;
-
--- 3. Apuntar-hi el search_path per a la resta de la sessió/transacció
-SET search_path TO tenant_3f2a..., public;
-
--- 4. Executar seqüencialment 003_propietats.sql .. 009_indexes.sql (secció de tenant)
---    contra aquesta connexió. Totes les CREATE TABLE/TYPE/INDEX aterren a tenant_3f2a...
-```
-
-A partir d'aquí, cada petició autenticada d'aquest tenant ha de fer, a l'inici de la
-transacció:
-
-```sql
-SET LOCAL search_path TO tenant_{uuid}, public;
-SET LOCAL app.tenant_id = '{uuid}';       -- usat per les polítiques RLS de public (010_rls.sql)
-SET LOCAL app.current_user_id = '{uuid}'; -- usat per la funció d'auditoria (008_auditoria.sql)
-```
+Implementat a `src/lib/db/tenants.ts` (`provisionarTenant`) i invocat amb
+`npm run tenant:create`. Comprova que `pgcrypto` i `pg_trgm` són a l'schema
+`extensions` (migració 012), crea la fila de `public.tenants`, crea l'schema
+`tenant_{uuid}`, hi apunta el `search_path` (`tenant_{uuid}, public, extensions`),
+executa en ordre totes les migracions de tenant i crea el primer administrador. Si
+alguna falla, esborra l'schema i la fila del tenant.
 
 ### 1.3 Nota de seguretat
 
@@ -114,13 +116,26 @@ erDiagram
   PROPIETATS ||--o{ DESPESES : "genera"
   UNITATS ||--o{ DESPESES : "imputable a"
   INCIDENCIES ||--o{ DESPESES : "origina"
+  TENANT_USERS ||--o{ TENANT_USER_PASSWORD_RESETS : "demana"
+  CONTRACTES ||--o{ CONTRACTE_CONCEPTES : "cobra"
+  CONTRACTES ||--o{ CONTRACTE_GARANTIES : "garanteix"
+  PAGAMENTS ||--o{ PAGAMENT_LINIES : "detalla"
+  CONTRACTE_CONCEPTES ||--o{ PAGAMENT_LINIES : "origina"
+  LIQUIDACIONS ||--o{ LIQUIDACIO_LINIES : "detalla"
+  PAGAMENTS ||--o{ LIQUIDACIO_LINIES : "es liquida a"
+  DESPESES ||--o{ LIQUIDACIO_LINIES : "es descompta a"
+  DOCUMENTS ||--o{ DOCUMENT_PARTS : "es parteix en"
 ```
 
 `PROPIETATS`, `UNITATS`, `PERSONES`, `PROPIETAT_PROPIETARIS`, `CONTRACTES`,
-`CONTRACTE_INQUILINS`, `REMESES`, `PAGAMENTS`, `LIQUIDACIONS`, `INCIDENCIES`,
-`INCIDENCIA_COMENTARIS`, `INCIDENCIA_ADJUNTS`, `AUDITORIA` i `DESPESES` viuen dins de
-cada schema `tenant_{uuid}`. `TENANTS`, `TENANT_USERS` i `TENANT_USER_SESSIONS` viuen a
-`public`.
+`CONTRACTE_INQUILINS`, `CONTRACTE_CONCEPTES`, `CONTRACTE_GARANTIES`, `REMESES`,
+`PAGAMENTS`, `PAGAMENT_LINIES`, `LIQUIDACIONS`, `LIQUIDACIO_LINIES`, `INCIDENCIES`,
+`INCIDENCIA_COMENTARIS`, `INCIDENCIA_ADJUNTS`, `DOCUMENTS`, `DOCUMENT_PARTS`,
+`AUDITORIA` i `DESPESES` viuen dins de cada schema `tenant_{uuid}`. `TENANTS`,
+`TENANT_USERS`, `TENANT_USER_SESSIONS` i `TENANT_USER_PASSWORD_RESETS` viuen a `public`.
+El diagrama no mostra les FK a `TENANT_USERS` de `documents.pujat_per` i
+`incidencia_comentaris.autor_usuari_id`, ni la de `DOCUMENTS` a cada entitat (és
+polimòrfica, sense FK).
 
 ---
 
@@ -147,8 +162,9 @@ cada schema `tenant_{uuid}`. `TENANTS`, `TENANT_USERS` i `TENANT_USER_SESSIONS` 
 | tenant_id | UUID FK → tenants | |
 | email | TEXT NOT NULL | Únic per tenant (`UNIQUE(tenant_id, email)`) |
 | password_hash | TEXT NOT NULL | `bcryptjs`, mai text pla |
-| nom / cognoms | TEXT | |
-| rol | ENUM `rol_usuari` | `admin`, `gestor`, `comptable` |
+| nom | TEXT NOT NULL | |
+| cognoms | TEXT | |
+| rol | ENUM `rol_usuari` | `admin`, `gestor`, `comptable`; per defecte `gestor` |
 | actiu | BOOLEAN NOT NULL DEFAULT true | Usuari desactivat no pot iniciar sessió |
 | intents_fallits | INTEGER NOT NULL DEFAULT 0 | Bloqueig per intents fallits |
 | bloquejat_fins | TIMESTAMPTZ | |
@@ -485,8 +501,11 @@ Reutilitza `update_updated_at()` (003_propietats.sql) i `registra_auditoria()`
 | dades_anteriors / dades_noves | JSONB |
 | created_at | TIMESTAMPTZ |
 
-Alimentada automàticament per triggers `AFTER INSERT OR UPDATE OR DELETE` a
-`propietats`, `unitats`, `persones`, `contractes`, `pagaments` i `incidencies`.
+Alimentada automàticament per triggers `AFTER INSERT OR UPDATE OR DELETE`
+(`trg_auditoria_<taula>`) a `propietats`, `unitats`, `persones`, `contractes`,
+`contracte_conceptes`, `contracte_garanties`, `pagaments`, `pagament_linies`,
+`liquidacions`, `liquidacio_linies`, `despeses`, `incidencies` i `documents`. Les
+dades xifrades hi queden xifrades.
 
 ---
 
@@ -508,6 +527,11 @@ Alimentada automàticament per triggers `AFTER INSERT OR UPDATE OR DELETE` a
 | `estat_incidencia` | tenant | oberta, assignada, en_curs, resolta |
 | `accio_auditoria` | tenant | insert, update, delete |
 | `categoria_despesa` | tenant | manteniment, subministraments, assegurances, impostos, comunitat, gestoria, altres |
+| `entitat_document` | tenant | propietat, persona, contracte, incidencia |
+| `tipus_actualitzacio` | tenant | ipc, irav, percentatge_fix, cap |
+| `tipus_concepte` | tenant | renda, escombraries, comunitat, ibi, subministraments, altres |
+| `periodicitat_concepte` | tenant | mensual, anual |
+| `tipus_garantia` | tenant | aval_bancari, diposit_addicional, asseguranca_impagament, altres |
 
 Els ENUMs de schema "tenant" es creen un cop per cada `tenant_{uuid}` (search_path
 actiu en el moment de la migració), no hi ha una única còpia global.
@@ -700,15 +724,13 @@ Code Reviewer (`docs/agents/AGENT_REVIEWER.md` §3).
 
 ---
 
-## 8. Abast d'aquesta passada de migracions
+## 8. Abast de les migracions
 
-El mòdul **3.9 Portal del llogater** dels requisits està marcat com a *fase final* tant
-a `docs/requirements.md` com a `CLAUDE.md` (mòdul 9, últim de la seqüència de
-desenvolupament). En coherència amb aquesta priorització, aquesta primera passada de
-migracions **no crea** taules per a `AccesLlogater` ni `Notificacio`. Es reservarà una
-migració futura (ex: `011_portal_llogater.sql`) quan s'aborni aquesta fase, seguint el
-mateix patró (schema de tenant, credencials pròpies separades de `tenant_users`, rol
-diferenciat al JWT). Els mòduls 1 a 8 (Auth, Propietats, Propietaris, Inquilins,
+El mòdul **3.9 Portal del llogater** està marcat com a *fase final* a
+`docs/requirements.md` i a `CLAUDE.md`. Cap migració crea encara taules per a
+`AccesLlogater` ni `Notificacio`. Quan s'abordi aquesta fase tindrà una migració nova
+(la propera lliure és la `026`), seguint el mateix patró: credencials pròpies separades de
+`tenant_users` i un rol diferenciat al JWT. Els mòduls 1 a 8 (Auth, Propietats, Propietaris, Inquilins,
 Contractes, Pagaments, Incidències, Informes) estan coberts íntegrament per les taules
 d'aquest document; el mòdul 8 "Informes & Dashboard" és de consulta/agregació i no
 requereix taules pròpies — les seves queries es construeixen sobre les taules existents.
@@ -717,11 +739,15 @@ requereix taules pròpies — les seves queries es construeixen sobre les taules
 
 ## 9. Guia ràpida de `search_path` per a queries d'aplicació
 
+Ho fa `withTenantContext` (`src/lib/auth/tenant-context.ts`); les funcions de
+`src/lib/db/*.ts` reben el `client` ja preparat i mai fixen el `search_path`:
+
 ```ts
-// src/lib/db/*.ts (Agent API Engineer) — exemple de patró esperat
-await client.query('SET LOCAL search_path TO $1, public', [`tenant_${tenantId}`]);
-await client.query('SET LOCAL app.tenant_id = $1', [tenantId]);
-await client.query('SET LOCAL app.current_user_id = $1', [currentUserId]);
+// SET no accepta paràmetres vinculats: es fa amb set_config(..., true), equivalent a SET LOCAL.
+await client.query('BEGIN');
+await client.query("SELECT set_config('search_path', $1, true)", [`tenant_${tenantId}, public, extensions`]);
+await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+await client.query("SELECT set_config('app.current_user_id', $1, true)", [currentUserId]);
 // ... queries de domini sense qualificar schema, ex: SELECT * FROM contractes WHERE ...
 ```
 

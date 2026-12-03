@@ -66,9 +66,11 @@ gestioinmo/
 │   │   └── api/
 │   ├── components/                  # Output: Agent UI Components
 │   ├── features/                    # Output: Agent Feature Developer
+│   ├── hooks/                       # React Query: use-[modul].ts, query-client, api-client
 │   ├── lib/
 │   │   ├── db/                      # Connexions i queries base
-│   │   ├── auth/                    # JWT helpers
+│   │   ├── auth/                    # JWT, sessions, RBAC, recuperació
+│   │   ├── crypto/                  # Xifratge AES-256-GCM a l'aplicació
 │   │   └── validations/             # Schemas Zod compartits
 │   └── types/                       # TypeScript interfaces globals
 └── tests/                           # Output: Agent QA
@@ -198,6 +200,8 @@ Si estàs llegint aquest fitxer com a agent de Claude Code:
 2. **Llegeix els prerequisites** — cada fitxer d'agent indica quins outputs d'altres agents necessites llegir primer.
 3. **Genera NOMÉS el que et pertoca** — no toquis fitxers fora del teu scope.
 4. **Documenta els teus outputs** — actualitza el fitxer de documentació corresponent a `docs/`.
+   Els fitxers d'agent són les instruccions de partida; si no coincideixen amb el codi o amb
+   `docs/`, manen el codi i `docs/` (cada fitxer d'agent ho indica a "Estat actual del codi").
 5. **Reporta bloquejos** — si et falta informació d'un agent anterior, para i indica-ho explícitament.
 
 ---
@@ -211,7 +215,7 @@ Si estàs llegint aquest fitxer com a agent de Claude Code:
 | Arquitectura | ✅ Completat |
 | BDD / Migracions | ✅ Completat (`001`-`025` aplicades a Supabase; `012`, `014`, `016` i `025` són globals) |
 | Auth | ✅ Login, logout, sessions, RBAC, alta de tenants, canvi de contrasenya (`/compte`, obligatori amb una contrasenya temporal) i restabliment per l'administrador. Recuperació per correu (`/recuperar`, enllaç de 30 minuts d'un sol ús). Renovació lliscant de la sessió mentre hi ha activitat |
-| Mòduls funcionals | ✅ Mòduls 1-8 fets, amb la pestanya Informes (8 informes en pantalla, PDF i CSV). Propietaris i inquilins físics o jurídics. Documents adjunts (fins a 10 MB, xifrats a la BD) a propietats, persones, contractes i incidències. Liquidacions als propietaris (Pagaments › Liquidacions) |
+| Mòduls funcionals | ✅ Mòduls 1-8 fets, amb la pestanya Informes (8 informes en pantalla, PDF i CSV). Propietaris i inquilins físics o jurídics. Documents adjunts (fins a 10 MB, xifrats a l'aplicació amb AES-256-GCM) a propietats, persones, contractes i incidències. Liquidacions als propietaris (Pagaments › Liquidacions) i Despeses |
 | Tests | 🟡 `src/lib` cobert (unitaris + integració amb PostgreSQL real). Falten components i route handlers |
 | Deploy | ✅ Producció a Vercel, cada merge a `main` desplega |
 | Portal del llogater | ⏳ Pendent (última fase) |

@@ -40,11 +40,13 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 | Inquilins | T | T | L | L (propi) |
 | Contractes | T | T | L | L (propi) |
 | Pagaments | T | T | T | L (propi) |
+| Despeses (de propietats, per a liquidacions) | T | T | T | - |
 | Incidències | T | T | L | T (crear i consultar les pròpies) |
 | Informes & Dashboard | T | L | T | - |
 | Portal del llogater (gestió de comptes d'accés) | T | L | - | - |
 
 **Notes:**
+- La matriu es fa complir a `src/lib/auth/rbac.ts`, que n'és una còpia literal (mòdul `config_tenant` per a la primera fila).
 - El rol **Administrador** és l'únic que pot crear/desactivar usuaris interns i gestionar la configuració del tenant (JWT, dades fiscals de l'agència, etc.).
 - El rol **Comptable** pot veure el detall d'una incidència si aquesta té cost associat, però no pot editar-la.
 - El **Portal llogater** només veu i opera sobre les seves pròpies dades (contracte actiu i històric, rebuts propis, incidències que ell mateix ha creat). No té visibilitat sobre altres inquilins ni sobre dades econòmiques del propietari.
@@ -64,7 +66,12 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 - L'usuari pot tancar sessió des de qualsevol pantalla.
 - L'administrador pot crear nous usuaris dins del seu tenant i assignar-los un rol.
 - L'administrador pot desactivar o eliminar usuaris.
+  - Implementat: desactivar i tornar a activar. No s'eliminen usuaris (l'auditoria en conserva la referència).
 - L'administrador pot configurar paràmetres del tenant (nom d'agència, dades fiscals, expiració de sessió JWT).
+  - Implementat a Configuració › Agència: nom, NIF/CIF, adreça fiscal i minuts d'expiració de la sessió.
+- L'administrador pot restablir la contrasenya d'un usuari: se'n genera una de temporal, que l'usuari ha de canviar en entrar.
+- L'usuari pot canviar la seva contrasenya a "El meu compte" (`/compte`).
+- L'usuari que ha oblidat la contrasenya pot demanar un enllaç per correu (`/recuperar`). L'enllaç caduca als 30 minuts, és d'un sol ús i se'n poden demanar 3 per hora. Fer-lo servir desbloqueja el compte i tanca totes les sessions.
 - El sistema pot renovar el token JWT de forma transparent mentre la sessió estigui activa.
 - El sistema pot bloquejar l'accés després d'un nombre configurable d'intents fallits de login.
 
@@ -75,7 +82,7 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 - El token JWT ha de portar `tenant_id` i `rol` per validar cada petició.
 
 **Estats possibles:**
-- `Usuari`: convidat → actiu → desactivat
+- `Usuari`: convidat → actiu → desactivat. Implementat sense l'estat "convidat": l'usuari es crea actiu amb una contrasenya temporal que ha de canviar al primer accés.
 - `Sessio`: activa → expirada → revocada
 
 **Integracions:** tots els mòduls depenen d'Auth & Multitenancy per resoldre `tenant_id` i permisos abans de qualsevol operació.
@@ -180,7 +187,8 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 - El gestor pot renovar un contracte (pròrroga) abans del venciment.
 - El gestor pot resoldre un contracte anticipadament, indicant motiu i data efectiva.
 - El sistema pot actualitzar automàticament la renda en la data d'aniversari segons l'índex configurat.
-- El gestor pot generar el document PDF del contracte a partir de les dades introduïdes.
+  - Implementat com a avís amb proposta (vegeu "Avisos" més amunt): el gestor l'aplica amb un clic. No hi ha actualització sense intervenció.
+- El gestor pot generar el document PDF del contracte a partir de les dades introduïdes. **Pendent.** El contracte signat es pot adjuntar com a document.
 - El comptable pot consultar (només lectura) les condicions econòmiques d'un contracte.
 
 **Restriccions:**
@@ -212,6 +220,8 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 - El sistema marca un rebut com a vençut quan han passat més de 5 dies des de la data límit de pagament sense estar cobrat. El marge cobreix les transferències, que poden arribar o registrar-se uns dies tard; el mètode de cobrament no canvia la regla.
 - El sistema pot activar l'estat de mora de l'inquilí quan un rebut porta més de 30 dies vençut (regla de negoci, secció 5).
 - El comptable pot exportar el llistat de rebuts i liquidacions en CSV i PDF.
+  - Implementat a la pestanya Informes (ingressos, liquidacions, morositat) i amb la impressió de cada liquidació.
+- El gestor o el comptable pot registrar les despeses d'una propietat (manteniment, subministraments, assegurances, impostos, comunitat, gestoria, altres), opcionalment lligades a una unitat o a una incidència. Les marcades a càrrec del propietari es descompten a la seva liquidació. Menú "Despeses" (`011_tenant_despeses.sql`).
 
 **Restriccions:**
 - Un rebut sempre està vinculat a un contracte actiu (o finalitzat, per a rebuts pendents de tancament).
@@ -263,6 +273,7 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 - El gestor pot consultar (només lectura) indicadors operatius del seu àmbit.
 - Qualsevol usuari amb accés al mòdul pot filtrar els indicadors per rang de dates, propietat o propietari.
 - L'usuari pot exportar qualsevol llistat (propietats, contractes, rebuts, incidències) en format CSV i PDF.
+  - Implementat a la pestanya Informes. L'API `GET /api/informes/{recurs}/export` també exporta propietats, propietaris, inquilins, contractes, pagaments i incidències, però els llistats de cada mòdul encara no tenen el botó.
 - El sistema pot generar un informe de liquidació mensual per propietari.
 - Pestanya **Informes** (`/informes`): vuit informes, cadascun en pantalla, PDF (pdf-lib, A4 apaïsat) i CSV per a Excel (punt i coma, coma decimal). Filtres de període, propietat i propietari. Definicions a `INFORMES` (`src/lib/validations/informes.ts`) i consultes a `src/lib/db/informes-llistats.ts`.
   - Econòmics: ingressos per propietat (emès/cobrat/pendent per mes), rendiment per propietat (cobrat − despeses), resum de liquidacions i morositat (a dia d'avui).
@@ -309,9 +320,10 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 
 - **Rendiment:** temps de resposta inferior a 500ms per a llistats paginats en condicions normals de càrrega.
 - **Seguretat d'autenticació:** JWT amb expiració configurable per tenant; contrasenyes amb hash `bcryptjs`; bloqueig temporal després d'intents fallits repetits.
+- **Protecció de dades:** NIF, email, IBAN i documents adjunts es guarden xifrats amb AES-256-GCM; la clau no viatja mai a la base de dades (`docs/db-schema.md` §7.1).
 - **Exportació:** tots els llistats principals (propietats, propietaris, inquilins, contractes, rebuts, incidències) han de poder exportar-se en CSV i PDF.
 - **Auditoria:** totes les modificacions sobre dades han de registrar usuari, timestamp i valor anterior (log d'auditoria immutable).
-- **RGPD:** dret d'oblit implementable per a dades d'inquilins (anonimització o eliminació controlada, mantenint la integritat dels registres econòmics/legals obligatoris).
+- **RGPD:** dret d'oblit implementable per a dades d'inquilins (anonimització o eliminació controlada, mantenint la integritat dels registres econòmics/legals obligatoris). **Pendent:** avui només es poden donar de baixa (soft delete).
 - **Multitenancy i aïllament:** cap consulta pot retornar dades d'un tenant diferent de l'usuari autenticat, ni tan sols per error de programació (validació obligatòria a nivell de query, no només d'UI).
 - **Disponibilitat:** l'aplicació ha d'estar operativa en horari laboral amb un objectiu de disponibilitat del 99.5%.
 - **Accessibilitat:** interfície usable amb teclat i compatible amb lectors de pantalla per a les pantalles crítiques (login, llistats, formularis de contracte i pagament).
@@ -326,7 +338,7 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 
 2. **Una unitat només pot tenir un contracte actiu simultàniament; un inquilí, en canvi, pot tenir diversos contractes actius alhora si són sobre unitats diferents.** Ex: si la unitat "Pis 2n 1a" té un contracte `actiu` amb l'inquilí A, no es pot activar un segon contracte per a la mateixa unitat fins que el primer passi a `finalitzat` o `resolt`; però l'inquilí A pot tenir simultàniament un altre contracte `actiu` per a una plaça de parking o un local diferents.
 
-3. **La renda s'actualitza anualment per IPC (o índex pactat al contracte).** Ex: un contracte amb data d'inici 1 de març i índex IPC actualitza automàticament la renda cada 1 de març segons la variació interanual de l'IPC publicada.
+3. **La renda s'actualitza anualment per IPC (o índex pactat al contracte).** Ex: un contracte amb data d'inici 1 de març i índex IPC s'actualitza cada 1 de març segons la variació interanual de l'IPC publicada. L'aplicació avisa des de 60 dies abans de l'aniversari i proposa la renda nova; el gestor l'aplica amb un clic (amb IPC o IRAV hi escriu el percentatge).
 
 4. **La fiança es pacta a l'inici del contracte i no va vinculada a la renda vigent.** Ex: amb una renda de 600€/mes, la fiança proposada és de 600€ (una mensualitat), però les parts en poden pactar una altra. Les actualitzacions de renda per IPC (regla #3) no modifiquen la fiança.
 
@@ -363,6 +375,23 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 | **Auditoria** | Registre immutable de qui, quan i què s'ha modificat sobre una dada del sistema. |
 | **RGPD** | Reglament General de Protecció de Dades; normativa europea que regula el tractament de dades personals, incloent el dret d'oblit. |
 | **JWT** | JSON Web Token; mecanisme d'autenticació usat per identificar l'usuari i el seu tenant/rol en cada petició. |
+
+---
+
+## 7. Estat d'implementació (desembre de 2026)
+
+| Mòdul | Estat | Pendent |
+|---|---|---|
+| 3.1 Auth & Multitenancy | ✅ Fet | — |
+| 3.2 Propietats | ✅ Fet. Camps per tipus de propietat; unitat única automàtica per a tot menys edificis | — |
+| 3.3 Propietaris | ✅ Fet. Persones físiques o jurídiques, copropietat amb percentatges | Historial de rendes per propietari fora de les liquidacions i els informes |
+| 3.4 Inquilins | ✅ Fet. Estat de mora automàtic | Edició de dades pel mateix llogater (portal) |
+| 3.5 Contractes | ✅ Fet. Pactes, conceptes amb historial, garanties, avisos d'actualització i de no renovació | PDF del contracte; actualització de renda sense intervenció |
+| 3.6 Pagaments | ✅ Fet. Rebuts amb línies, cobrament, remeses, vençuts i mora cada nit, liquidacions als propietaris, despeses | Generació mensual automàtica (ara és un botó) |
+| 3.7 Incidències | ✅ Fet. Assignació, estats, comentaris, cost, documents | — |
+| 3.8 Informes & Dashboard | ✅ Fet. Dashboard i 8 informes en pantalla, PDF i CSV | Botó d'exportar a cada llistat |
+| 3.9 Portal del llogater | ⏳ Pendent (fase final) | Tot |
+| §4 RGPD | ⏳ Pendent | Dret d'oblit (anonimització) |
 
 ---
 

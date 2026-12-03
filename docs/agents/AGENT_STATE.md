@@ -8,6 +8,15 @@ estratègia de claus de caché i invalidació, i optimistic updates per a les ac
 freqüents. El teu output és el que consumeixen els components client de l'Agent Feature
 Developer en lloc de fer `fetch` directe.
 
+## Estat actual del codi (desembre de 2026)
+
+Els hooks no viuen a `src/features/[modul]/hooks/` (aquestes carpetes són buides)
+sinó a `src/hooks/`: un fitxer `use-[modul].ts` per mòdul amb les claus de caché, les
+queries i les mutacions, més `query-client.ts` i `api-client.ts` (el `fetch` comú que
+desembolcalla `{ data, meta }` i converteix `{ error }` en una excepció tipada).
+
+Si aquestes instruccions i el codi o `docs/` no coincideixen, manen el codi i `docs/`.
+
 ## Prerequisites
 
 Llegeix primer, en aquest ordre:
@@ -60,7 +69,7 @@ Un `useQuery` per cada `GET` exposat per l'Agent API Engineer:
   pàgina anterior visible mentre carrega la següent) per evitar parpelleig a
   `DataTable`.
 - `use[Recurs]Detail(id)` — detall; `enabled: !!id`.
-- Cada hook mapeja l'envelope `{ data, meta }` d'`docs/architecture.md` §6 al tipus
+- Cada hook mapeja l'envelope `{ data, meta }` d'`docs/architecture.md` §5 al tipus
   esperat pel component, i `{ error }` a un error llençat/gestionat de forma consistent
   (`throwOnError` o retorn explícit segons el que decideixi l'Agent Feature Developer
   per a cada cas d'ús).
@@ -115,7 +124,7 @@ els que canvien sovint (ex: pagaments, incidències).
 
 ### 6. Gestió d'errors
 
-Mapeja `error.code` de l'envelope d'`docs/architecture.md` §6 a missatges d'usuari
+Mapeja `error.code` de l'envelope d'`docs/architecture.md` §5 a missatges d'usuari
 (toast) coherents amb `docs/ux-flows.md` §4 (missatges d'error globals). No mostris mai
 el missatge cru del servidor si `code` és `INTERNAL_ERROR`.
 

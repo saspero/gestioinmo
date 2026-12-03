@@ -67,7 +67,7 @@ Per a cada rol, especifica a quins mòduls té accés i amb quins permisos (lect
 - Una propietat pot tenir múltiples unitats (ex: edifici amb pisos)
 - Una unitat només pot tenir un contracte actiu simultàniament
 - La renda s'actualitza anualment per IPC (o índex pactat al contracte)
-- La fiança mínima és una mensualitat; la màxima, dues (habitatge)
+- La fiança es pacta lliurement; per defecte, una mensualitat (sense mínim ni màxim)
 - Un pagament vençut > 30 dies activa l'estat de mora a l'inquilí
 - Les incidències es tanquen només quan el gestor les marca com a resoltes
 - El multitenancy aïlla completament les dades entre agències

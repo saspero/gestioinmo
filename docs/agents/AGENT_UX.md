@@ -93,7 +93,7 @@ Taula que fa correspondre cada mòdul amb les rutes definides a `docs/architectu
 
 Defineix el conjunt de missatges no lligats a un mòdul concret: sessió expirada, sense
 connexió, error 500 inesperat, acció sense permisos (403), recurs no trobat (404).
-Han de ser coherents amb els codis HTTP definits a `docs/architecture.md` §6.
+Han de ser coherents amb els codis HTTP definits a `docs/architecture.md` §5.
 
 ### 6. Navegació i estructura de menú
 

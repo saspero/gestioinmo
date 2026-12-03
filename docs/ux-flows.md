@@ -2,8 +2,10 @@
 
 Font de veritat dels fluxos d'usuari. Generat a partir de [`CLAUDE.md`](../CLAUDE.md),
 [`docs/requirements.md`](requirements.md) i [`docs/architecture.md`](architecture.md)
-per l'agent UX Designer. Els agents **UI Components** i **Feature Developer** han de
-seguir aquest document sense inventar comportament no descrit aquí.
+per l'agent UX Designer, i posat al dia amb el que s'ha construït (desembre de 2026). Els
+agents **UI Components** i **Feature Developer** han de seguir aquest document sense
+inventar comportament no descrit aquí. Les notes **"Implementat:"** i **"Pendent:"**
+indiquen on la implementació difereix del disseny original.
 
 ---
 
@@ -32,14 +34,17 @@ Coincident amb l'estructura d'`docs/architecture.md` §2 (`src/app/(dashboard)/*
 
 | Mòdul | Ruta base | Llistat | Detall | Creació | Altres |
 |---|---|---|---|---|---|
-| Auth | `(auth)` | — | — | — | `/login` |
+| Auth | `(auth)` | — | — | — | `/login`, `/recuperar` (demanar enllaç), `/restablir?token=…` (contrasenya nova) |
+| El meu compte | `/compte` | — | — | — | Canvi de contrasenya (obligatori amb una contrasenya temporal) |
 | Propietats | `/propietats` | `/propietats` | `/propietats/[id]` | `/propietats/nou` | — |
 | Propietaris | `/propietaris` | `/propietaris` | `/propietaris/[id]` | `/propietaris/nou` | — |
 | Inquilins | `/inquilins` | `/inquilins` | `/inquilins/[id]` | `/inquilins/nou` | — |
 | Contractes | `/contractes` | `/contractes` | `/contractes/[id]` | `/contractes/nou` | — |
-| Pagaments | `/pagaments` | `/pagaments` | `/pagaments/[id]` | — (es generen, no es creen a mà) | `/pagaments/remeses` |
+| Pagaments | `/pagaments` | `/pagaments` | `/pagaments/[id]` | Botó "Generar rebuts del mes" | `/pagaments/remeses`, `/pagaments/liquidacions`, `/pagaments/liquidacions/[id]` |
+| Despeses | `/despeses` | `/despeses` | `/despeses/[id]` | `/despeses/nou` | — |
 | Incidències | `/incidencies` | `/incidencies` | `/incidencies/[id]` | `/incidencies/nou` | — |
-| Dashboard | `/dashboard` | — (és el propi dashboard) | — | — | `/dashboard` |
+| Dashboard | `/dashboard` | — (és el propi dashboard) | — | — | Pantalla d'inici |
+| Informes | `/informes` | `/informes` (llista dels 8 informes) | `/informes/[informe]` | — | PDF i CSV de cada informe |
 | Configuració (Auth & Multitenancy, 3.1) | `/configuracio` | — | — | — | Dades del tenant, usuaris interns |
 | Portal del llogater [fase final] | `(portal)` | — | — | — | Vegeu §3.9 |
 
@@ -62,8 +67,28 @@ sense JWT vàlid hi redirigeix.
 **Flux principal (configuració del tenant, només Administrador)**:
 1. Des del menú, accedir a `/configuracio`.
 2. Pestanya "Agència": nom, dades fiscals, expiració de sessió JWT.
+   Implementat: nom, NIF/CIF, adreça fiscal i expiració de la sessió (minuts).
 3. Pestanya "Usuaris": llistat d'usuaris interns amb rol, estat (actiu/desactivat),
    últim login. Accions: crear usuari (email + rol), desactivar, reenviar invitació.
+   Implementat: crear usuari (nom, cognoms, email, rol) mostra una **contrasenya
+   temporal** un sol cop, que l'usuari haurà de canviar en entrar; "Restablir
+   contrasenya" en genera una de nova; "Desactivar"/"Activar". No hi ha invitacions per
+   correu.
+
+**Flux de recuperació de contrasenya**:
+1. A `/login`, "Has oblidat la contrasenya?" porta a `/recuperar`.
+2. L'usuari escriu el seu email. La resposta és sempre la mateixa ("Si [email] correspon a un
+   compte actiu, t'hi hem enviat un enllaç…"), per no revelar quins comptes hi ha.
+3. El correu porta un enllaç a `/restablir?token=…`, vàlid 30 minuts i d'un sol ús.
+4. A `/restablir`, l'usuari tria la contrasenya nova (mínim 10 caràcters) i la confirma.
+   Torna a `/login` amb el missatge "Contrasenya canviada. Ja pots iniciar sessió amb la
+   nova."
+5. Enllaç caducat o ja usat: "Aquest enllaç ha caducat o ja s'ha fet servir.", amb un
+   enllaç per demanar-ne un de nou.
+
+**Flux "El meu compte"** (`/compte`, menú d'usuari): canvi de contrasenya (actual, nova i
+confirmació). Si l'usuari té una contrasenya temporal, el middleware no el deixa anar
+enlloc més fins que la canvia.
 
 **Estats de pantalla**:
 - `/login`: idle → enviant → error (missatge) / èxit (redirecció).
@@ -77,7 +102,7 @@ sense JWT vàlid hi redirigeix.
 | Credencials incorrectes | "Email o contrasenya incorrectes." (mai distingir quin dels dos falla) |
 | Compte bloquejat per intents fallits | "Compte bloquejat temporalment per massa intents. Torna-ho a provar d'aquí uns minuts." |
 | Usuari desactivat | "Aquest compte està desactivat. Contacta amb l'administrador de la teva agència." |
-| Sessió expirada durant l'ús | Banner global (§4) + redirecció a `/login` conservant la ruta d'origen per tornar-hi després |
+| Sessió expirada durant l'ús | Banner global (§4) + redirecció a `/login` conservant la ruta d'origen per tornar-hi després. Implementat: en navegar, redirecció a `/login` amb la ruta d'origen; dins d'una pantalla ja oberta, la petició fallida mostra l'estat d'error. **Pendent:** el banner global |
 
 **Navegació**: des de `/configuracio` no hi ha sortida cap a altres mòduls (és
 autocontingut). El logout és accessible des de qualsevol pantalla del `(dashboard)`, al
@@ -207,7 +232,10 @@ de contacte — vegeu §3.9.
    "Crear i activar" (aquesta segona opció desactivada, amb missatge, si la unitat ha
    deixat de ser vàlida entre passos per una acció concurrent d'un altre usuari).
 5. Des del detall (`/contractes/[id]`), accions: "Activar" (si `esborrany`), "Renovar"
-   (pròrroga), "Resoldre" (motiu + data efectiva), "Generar PDF".
+   (pròrroga), "Resoldre" (motiu + data efectiva), "Generar PDF". **Pendent:** "Generar
+   PDF". El detall també té les seccions de pactes, conceptes (renda i despeses
+   repercutides amb historial), garanties, documents i avisos d'actualització de renda i
+   de no renovació (aplicar l'actualització és un clic).
 6. Secció "Rebuts" amb el calendari de pagaments generats per aquest contracte.
 
 **Estats de pantalla**: cada pas del wizard valida abans de permetre avançar; el pas 3
@@ -246,7 +274,11 @@ lectura, sense el wizard d'alta ni les accions d'estat.
 4. Des del detall (`/pagaments/[id]`): historial de canvis d'estat, opció d'anul·lar
    (soft delete, només si `cobrat`, amb confirmació destructiva i motiu obligatori).
 5. Acció "Generar liquidació" (per propietari i període) accessible des del llistat o
-   des del detall d'un propietari.
+   des del detall d'un propietari. Implementat a `/pagaments/liquidacions`: es tria un
+   període i se'n genera una per propietari; el detall es pot imprimir, marcar com a
+   pagada i, si no està pagada, esborrar.
+6. Botó "Generar rebuts del mes" al llistat: crea un rebut per contracte actiu i mes, amb
+   una línia per la renda i per cada despesa repercutida. Tornar-hi no duplica rebuts.
 
 **Estats de pantalla**: llistat estàndard (amb indicador visual de "vençut"/"mora"
 destacat en color d'alerta); el diàleg de cobrament té el seu propi estat
@@ -265,6 +297,18 @@ del contracte associat; des del badge de mora → `/inquilins/[id]`.
 **Permisos visibles**: `comptable` té accés total (lectura + escriptura) a tot aquest
 mòdul — és l'únic mòdul on el seu rol iguala `admin`/`gestor`. `gestor` també hi té
 accés total. Cap altre rol intern hi té accés d'escriptura.
+
+---
+
+### 3.6b Despeses
+
+**Punt d'entrada**: menú "Despeses".
+
+**Flux principal**: `/despeses` (llistat amb filtres) → "Nova despesa" (`/despeses/nou`):
+propietat, unitat i incidència opcionals, categoria, concepte, import, data, proveïdor i
+si va a càrrec del propietari. Les que hi van es descompten a la seva liquidació.
+
+**Permisos visibles**: `admin`, `gestor` i `comptable` hi tenen accés total.
 
 ---
 
@@ -305,7 +349,8 @@ incidències que ell mateix ha reportat — vegeu §3.9.
 
 ### 3.8 Informes & Dashboard
 
-**Punt d'entrada**: menú "Informes" (ruta per defecte en entrar a l'aplicació).
+**Punt d'entrada**: menú "Dashboard" (`/dashboard`, pantalla d'inici en entrar a
+l'aplicació) i menú "Informes" (`/informes`).
 
 **Flux principal**:
 1. `/dashboard` — quadre d'indicadors: ocupació (% unitats ocupades), morositat (import i
@@ -313,13 +358,17 @@ incidències que ell mateix ha reportat — vegeu §3.9.
    seleccionat, incidències obertes per prioritat.
 2. Filtres globals de la pàgina: rang de dates, propietat, propietari. Sense dates triades,
    el període és l'any en curs (de l'1 de gener al 31 de desembre), i cada cop que s'obre
-   el dashboard torna a començar per l'any en curs. `/informes` queda reservat per a la
-   pestanya d'informes (en pantalla i PDF) i, mentre no existeixi, redirigeix aquí.
+   el dashboard torna a començar per l'any en curs.
 3. Cada indicador enllaça al llistat filtrat corresponent (ex: clicar "Incidències
    obertes: 4" porta a `/incidencies?estat=oberta`).
 4. Acció "Exportar" (CSV/PDF) disponible a cada llistat del sistema (Propietats,
    Contractes, Pagaments, Incidències), no només aquí — es documenta centralitzadament
-   en aquest mòdul perquè és transversal.
+   en aquest mòdul perquè és transversal. **Pendent** als llistats; ara s'exporta des de
+   la pestanya Informes.
+5. Pestanya **Informes** (`/informes`): vuit informes (ingressos, rendiment,
+   liquidacions, morositat, venciments, actualitzacions de renda, ocupació i
+   incidències). Cadascun es veu en pantalla i es descarrega en PDF o en CSV per a Excel,
+   amb filtres de període, propietat i propietari.
 
 **Estats de pantalla**: cada targeta d'indicador té el seu propi estat de
 càrrega/error independent (un indicador que triga no bloqueja la resta del dashboard).
@@ -388,9 +437,9 @@ No lligats a un mòdul concret, coherents amb els codis HTTP d'`docs/architectur
 
 ## 5. Navegació i estructura de menú
 
-**Ordre del menú principal** (segueix l'ordre de desenvolupament de `CLAUDE.md`):
-Informes (dashboard, arrel), Propietats, Propietaris, Inquilins, Contractes, Pagaments,
-Incidències, Configuració (només `admin`).
+**Ordre del menú principal**: Dashboard, Propietats, Propietaris, Inquilins, Contractes,
+Pagaments, Despeses, Incidències, Informes, Configuració (només `admin`). Remeses i
+Liquidacions s'obren des de Pagaments.
 
 **Adaptació per rol** (`docs/requirements.md` §2.2): l'entrada de menú apareix sempre
 que el rol tingui com a mínim lectura al mòdul; les accions d'escriptura dins de cada
@@ -400,7 +449,7 @@ pantalla es renderitzen o no segons la matriu, com es detalla mòdul a mòdul a 
 
 **Capçalera de context**: nom de l'agència (tenant) sempre visible; no hi ha selector
 de tenant perquè un usuari intern pertany a una única agència
-(`docs/requirements.md` §3.1). Menú d'usuari amb nom, rol i "Tancar sessió".
+(`docs/requirements.md` §3.1). Menú d'usuari amb nom, rol, "El meu compte" i "Tancar sessió".
 
 **Breadcrumbs**: a totes les pantalles de detall i formulari, format
 `[Mòdul] / [Entitat concreta]`, ex: `Contractes / Pis 2n 1a — Carrer Major, 12`.
