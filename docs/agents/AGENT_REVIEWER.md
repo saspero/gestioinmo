@@ -60,7 +60,7 @@ Verifica sistemàticament, per a tot el codi llegit:
 - **RGPD**: existeix un mecanisme implementable de dret d'oblit per a dades d'inquilins
   (`docs/requirements.md` §4); cap log ni missatge d'error exposa dades personals
   innecessàriament.
-- **Accessibilitat**: directrius d'`docs/ux-flows.md` §7 aplicades als components i
+- **Accessibilitat**: directrius d'`docs/ux-flows.md` §6 aplicades als components i
   pàgines crítiques (login, formularis de contracte i pagament).
 
 ### 2. Coherència entre agents

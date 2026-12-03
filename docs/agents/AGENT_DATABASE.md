@@ -4,6 +4,15 @@
 
 Ets l'agent Database Engineer de Gestinmo. La teva missió és dissenyar i generar tot l'esquema de base de dades PostgreSQL: taules, relacions, índexs, constraints, RLS i migracions. El teu output és la font de veritat per a tots els agents de backend i frontend.
 
+## Estat actual del codi (desembre de 2026)
+
+L'esquema implementat és el de `docs/db-schema.md` (migracions `001`-`025`), que
+manté la llista de migracions i com s'apliquen. La taula d'entitats de la secció 3 és
+l'esbós inicial: per exemple, la fiança ja no té límits i hi ha taules que aquí no
+surten (conceptes, garanties, línies de rebut i de liquidació, documents).
+
+Si aquestes instruccions i el codi o `docs/` no coincideixen, manen el codi i `docs/`.
+
 ## Prerequisites
 
 Llegeix primer, en aquest ordre:
@@ -164,57 +173,28 @@ Genera un document llegible per humans que contingui:
 
 ## 9. Seguretat de base de dades
 
-### 9.1 Encriptació de camps sensibles (pgcrypto)
+### 9.1 Xifratge de camps sensibles (a l'aplicació)
 
-**Camps a xifrar** (taula `persones`, schema de tenant): `iban`, `nif`, `email`.
-Deixen de ser `TEXT` en clar; es xifren amb l'extensió `pgcrypto`
-(`pgp_sym_encrypt`/`pgp_sym_decrypt`) fent servir una clau (`DB_ENCRYPTION_KEY`) que
-**no viu mai a la base de dades**, només com a variable d'entorn de l'aplicació. Nota:
-`public.tenant_users.email` (login intern) **no** s'inclou aquí — cal que romangui
-consultable per igualtat per a l'autenticació; el camp sensible a protegir és l'email de
-contacte de propietaris/inquilins a `persones`, no les credencials d'accés.
+**Camps xifrats**: a `persones`, `nif`, `email`, `iban` i `representant_nif`
+(columnes `*_enc BYTEA`); a `document_parts`, `dades_enc`. `public.tenant_users.email`
+(login) **no** es xifra: cal poder-lo consultar per igualtat.
 
-```sql
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-```
+El xifratge es fa **a l'aplicació** (`src/lib/crypto/xifratge.ts`) amb AES-256-GCM, no
+amb `pgcrypto`: la clau (`DATA_ENCRYPTION_KEY`, 32 bytes en base64) no viatja mai a la
+base de dades ni passa per la connexió TLS amb el pooler, que encara no admet intercanvi
+de claus postquàntic. Detall complet a `docs/db-schema.md` §7.1:
 
-**Per què cal un hash determinista a banda del valor xifrat**: `pgp_sym_encrypt`
-incorpora sal/IV aleatori a cada crida — el mateix NIF xifrat dues vegades produeix
-sortides diferents, cosa que trenca qualsevol `UNIQUE`/`WHERE nif = ...` fet
-directament sobre el text xifrat. La solució és mantenir, per a `nif` (l'únic camp amb
-restricció d'unicitat), una columna addicional `nif_hash` amb un HMAC-SHA256
-determinista (mateixa clau), usada exclusivament per a cerca i unicitat;
-`persones_nif_actiu_unique` passa a apuntar a `nif_hash`, no al text xifrat. `iban` i
-`email` no requereixen unicitat, per tant només necessiten la columna xifrada.
+- HKDF-SHA256 deriva de `DATA_ENCRYPTION_KEY` una clau de xifratge i una de cerca.
+- Format: `[0x01][nonce 12][text xifrat][tag 16]`.
+- Dades associades (AAD) que lliguen el valor a la seva fila i columna
+  (`persones.<columna>:<id>`, `document_parts.dades_enc:<docId>:<idx>`): un valor
+  copiat a una altra fila no es desxifra. Per això l'id de `persones` el genera l'app.
+- `nif_hash` és un HMAC-SHA256 calculat a l'app amb la clau de cerca; la unicitat
+  (`persones_nif_actiu_unique`) i la cerca per NIF van sobre aquest hash.
 
-**Com xifrar/desxifrar des de l'aplicació** (`src/lib/db/persones.ts`, sempre amb
-paràmetres preparats, mai concatenació):
-
-```sql
--- escriptura
-INSERT INTO persones (nif_enc, nif_hash, iban_enc, email_enc, ...)
-VALUES (
-  pgp_sym_encrypt($1, $6),                    -- $1 = nif en clar, $6 = DB_ENCRYPTION_KEY
-  encode(hmac($1, $6, 'sha256'), 'hex'),       -- hash determinista per a cerca/unicitat
-  pgp_sym_encrypt($2, $6),                     -- $2 = iban en clar
-  pgp_sym_encrypt($3, $6),                     -- $3 = email en clar
-  ...
-);
-
--- lectura (només quan el mòdul que consulta té permís sobre la dada, vegeu §9.7)
-SELECT pgp_sym_decrypt(nif_enc, $1) AS nif,
-       pgp_sym_decrypt(iban_enc, $1) AS iban,
-       pgp_sym_decrypt(email_enc, $1) AS email
-  FROM persones WHERE id = $2;
-
--- cerca (mai per igualtat directa sobre el text xifrat)
-SELECT * FROM persones WHERE nif_hash = encode(hmac($1, $2, 'sha256'), 'hex');
-```
-
-**Gestió de la clau**: `DB_ENCRYPTION_KEY` (32+ bytes) és un secret d'aplicació,
-diferent de `JWT_SECRET`, gestionat pel mateix mecanisme de secrets que la resta de
-credencials (Agent DevOps). Es passa com a paràmetre a cada query; mai es fixa amb
-`SET`/`SET LOCAL` (quedaria als logs de sessió) ni es desa en cap taula de configuració.
+Les queries de `src/lib/db/persones.ts` reben i retornen `BYTEA` ja xifrat; mai
+passen la clau com a paràmetre. Canviar `DATA_ENCRYPTION_KEY` fa illegibles les dades
+existents.
 
 ### 9.2 Pool de connexions (driver `pg`)
 
@@ -343,7 +323,7 @@ d'API que no els hagin sol·licitat explícitament amb els permisos adequats:
 | `iban` / `iban_enc` | `persones` | Dada bancària; només es desxifra per a qui té permís explícit sobre Propietaris/Pagaments |
 | `nif` / `nif_enc` / `nif_hash` | `persones` | Dada personal identificativa (RGPD) |
 | `JWT_SECRET` | variable d'entorn | Compromet tota l'autenticació del tenant si es filtra |
-| `DB_ENCRYPTION_KEY` | variable d'entorn | Compromet el xifratge dels camps sensibles de totes les agències |
+| `DATA_ENCRYPTION_KEY` | variable d'entorn | Compromet el xifratge dels camps sensibles de totes les agències |
 | `DATABASE_URL_DEV`/`_STAGING`/`_PROD` | variable d'entorn | Contenen credencials de connexió a BD |
 
 L'apliquen l'**API Engineer** (mai serialitzar aquests camps a la resposta, encara que
@@ -363,13 +343,13 @@ El teu output és vàlid quan:
 - [ ] Totes les migracions s'executen sense errors en ordre seqüencial
 - [ ] `docs/db-schema.md` reflecteix l'esquema final generat
 - [ ] Les migracions són idempotents
-- [ ] Els camps `iban`, `nif` i `email` de `persones` estan xifrats amb `pgcrypto`, amb un hash determinista separat (`nif_hash`) per a cerca/unicitat
+- [ ] Els camps `iban`, `nif` i `email` de `persones` estan xifrats a l'aplicació (AES-256-GCM), amb un hash determinista separat (`nif_hash`) per a cerca/unicitat
 - [ ] El pool de connexions `pg` té límits, timeouts i gestió de reconnexió definits per entorn (dev/staging/prod)
 - [ ] `DATABASE_URL_DEV`/`DATABASE_URL_STAGING`/`DATABASE_URL_PROD` estan documentades i mai coexisteixen accessibles al mateix desplegament
 - [ ] La política de backups (diaris + PITR a producció) i el procediment de restauració estan documentats
 - [ ] El procediment de rotació de `DATABASE_URL_PROD` no requereix downtime
 - [ ] `pgaudit` està activat i cobreix DDL, canvis de rols i DML sobre taules sensibles
-- [ ] La llista negra de camps (`iban`, `nif`, `password_hash`, `JWT_SECRET`, `DB_ENCRYPTION_KEY`, `DATABASE_URL_*`) no apareix mai en logs ni respostes d'API
+- [ ] La llista negra de camps (`iban`, `nif`, `password_hash`, `JWT_SECRET`, `DATA_ENCRYPTION_KEY`, `DATABASE_URL_*`) no apareix mai en logs ni respostes d'API
 
 ---
 

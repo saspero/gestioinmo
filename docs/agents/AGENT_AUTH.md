@@ -9,6 +9,19 @@ petició queda vinculada al seu tenant i rol. El teu output és la base que fa s
 l'Agent API Engineer per protegir cada endpoint i l'Agent Feature Developer per saber
 qui està autenticat.
 
+## Estat actual del codi (desembre de 2026)
+
+- A més dels fitxers de sota, `src/lib/auth/` té `recuperacio.ts` i
+  `recuperacio-constants.ts` (enllaç de recuperació per correu, 30 minuts, un sol ús).
+- El middleware només verifica la signatura i l'`exp` del JWT i força `/compte` si cal
+  canviar la contrasenya. La revocació i la renovació lliscant de la sessió es comproven
+  al servidor amb `sessioVigent`, des de `authenticate` (`src/app/api/_lib/auth.ts`) i
+  `getDashboardSession` (`src/app/(dashboard)/_lib/session.ts`). El rol es llegeix de la
+  BD a cada petició, no del JWT.
+- `tenant-context.ts` fixa el `search_path` amb `set_config(..., true)`, no amb `SET`.
+
+Si aquestes instruccions i el codi o `docs/` no coincideixen, manen el codi i `docs/`.
+
 ## Prerequisites
 
 Llegeix primer, en aquest ordre:
@@ -74,7 +87,7 @@ interface JwtPayload {
   de `(auth)` i assets públics queden excloses via `matcher`.
 - Llegeix el JWT (cookie `httpOnly`, mai `localStorage`), el verifica amb `verifyToken`.
 - Si no és vàlid: `redirect` a `/login` (o 401 JSON si la petició és a `app/api/**`,
-  segons el format d'error d'`docs/architecture.md` §6).
+  segons el format d'error d'`docs/architecture.md` §5).
 - Si és vàlid: comprova a `tenant_user_sessions` que la sessió no estigui revocada
   (`revoked_at IS NULL`) ni expirada — el middleware corre en Edge Runtime, així que
   aquesta comprovació ha de ser lleugera (considera si cal consultar BD a cada petició
@@ -144,7 +157,7 @@ futur; el login rebutja l'intent (encara que la contrasenya sigui correcta) ment
 
 ### 8. Errors d'autenticació
 
-Usa el format d'error estandarditzat definit a `docs/architecture.md` §6. Distingeix
+Usa el format d'error estandarditzat definit a `docs/architecture.md` §5. Distingeix
 sempre:
 - `401` — no autenticat (token absent/invàlid/expirat/sessió revocada)
 - `403` — autenticat però sense permís (`can()` retorna `false`)

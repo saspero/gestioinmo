@@ -2,10 +2,10 @@
 
 Font de veritat de les decisions d'arquitectura. Generat a partir de
 [`CLAUDE.md`](../CLAUDE.md) i [`docs/requirements.md`](requirements.md) per l'agent
-Arquitecte. Els agents **UX Designer**, **Database Engineer**, **Auth Specialist**,
-**API Engineer**, **UI Components**, **Feature Developer**, **State & Data**, **QA** i
-**DevOps** han de seguir aquest document sense excepcions; qualsevol desviació ha de
-tornar aquí abans d'implementar-se.
+Arquitecte, i posat al dia amb el que s'ha construït (desembre de 2026). Els agents **UX
+Designer**, **Database Engineer**, **Auth Specialist**, **API Engineer**, **UI
+Components**, **Feature Developer**, **State & Data**, **QA** i **DevOps** han de seguir
+aquest document; qualsevol desviació ha de tornar aquí abans d'implementar-se.
 
 ---
 
@@ -13,25 +13,26 @@ tornar aquí abans d'implementar-se.
 
 | Peça | Elecció | Per què | Implicacions |
 |---|---|---|---|
-| Framework | Next.js 15 (App Router) | Server Components + Server Actions eviten una capa d'API redundant per a mutacions de formulari; SSR ajuda al requisit de rendiment (< 500ms) en llistats paginats. | Cap agent introdueix Pages Router ni un backend separat: tot viu dins `src/app`. |
-| UI | React 19 + Tailwind + shadcn/ui | React 19 (`useActionState`, `useFormStatus`) encaixa amb Server Actions sense llibreries de formularis addicionals. shadcn/ui dona primitives accessibles sense un sistema de disseny propietari a mantenir. | No s'afegeix cap altra llibreria de components (Material UI, Ant, etc.). No s'afegeix `react-hook-form`: la gestió de formularis és via Server Actions + `useActionState`. |
-| Llenguatge | TypeScript `strict: true` | Domini amb muntants de diners, dates i estats: els errors de tipus s'han de detectar en build, no en producció. | Cap `any` explícit enlloc del codi; `unknown` + narrowing als límits (parsing de JSON, respostes externes). |
-| BDD | PostgreSQL 16+ (Supabase com a proveïdor gestionat) | Schema-per-tenant necessita control total sobre `search_path` i DDL dinàmic per schema, cosa que el client d'alt nivell de Supabase no exposa còmodament. | Cap agent usa el client JS de Supabase per a dades de domini; només `pg` directe. Supabase s'usa només com a infraestructura (hosting de PostgreSQL, backups). |
-| Accés BDD | `pg` directe, prepared statements | Multitenancy amb `SET search_path` per petició no és compatible amb un ORM que assumeixi un schema fix en temps de build. | Totes les queries a `src/lib/db/[domini].ts`; cap agent afegeix Prisma/Drizzle/Kysely. |
-| Auth | JWT custom (`jose`) + `bcryptjs` | Cal codificar `tenant_id` i `rol` al token per resoldre el `search_path` abans de tocar BD; una solució d'auth gestionada (Supabase Auth, NextAuth) no dona aquest control directe sobre el payload ni sobre l'aïllament per schema. | Un únic mòdul (`src/lib/auth/`) concentra tota la lògica de token/contrasenya; cap altre fitxer hi accedeix directament. |
-| Validació | Zod | Font única de veritat de tipus + validació en temps d'execució als límits del sistema (API, Server Actions). | Els tipus de domini (`Propietat`, `Contracte`, ...) s'infereixen amb `z.infer`, no es declaren dues vegades. |
-| Dades client | TanStack React Query v5 | Cal caché, invalidació i optimistic updates per a accions freqüents (cobrar un rebut, canviar estat d'incidència) sense reinventar-los. | Els components client no fan `fetch` directe fora dels hooks generats per l'agent State & Data. |
-| Tests | Vitest + Testing Library | Integració nativa amb l'ecosistema Vite/Next, ràpid en CI. | Cap altre framework de test (Jest, Playwright per a unitaris) s'introdueix sense revisar aquest document. |
-| Deploy | Vercel | Integració nativa amb Next.js (Server Components, Server Actions, Edge Middleware) i amb GitHub per a preview deployments. | El middleware d'autenticació (§7) ha de funcionar en Edge Runtime: no pot obrir connexions directes a PostgreSQL. |
-| CI/CD | GitHub Actions | Ja és on viu el repositori; evita dependre d'una eina de CI externa addicional. | Vegeu `docs/agents/AGENT_DEVOPS.md` per al pipeline exacte. |
+| Framework | Next.js 15 (App Router) | Server Components per resoldre sessió i permisos al servidor abans de pintar res; route handlers per a l'API que consumeix el client. | Cap agent introdueix Pages Router ni un backend separat: tot viu dins `src/app`. |
+| UI | React 19 + Tailwind + components propis a l'estil shadcn/ui | Primitives accessibles sense un sistema de disseny extern a mantenir. Diàlegs, pestanyes, menús, tooltips i avisos (toast) estan fets amb HTML i ARIA natius, sense Radix ni Sonner. | No s'afegeix cap altra llibreria de components (Material UI, Ant, Radix, etc.) ni `react-hook-form`. |
+| Llenguatge | TypeScript `strict: true` | Domini amb diners, dates i estats: els errors de tipus s'han de detectar en build. | Cap `any` explícit; `unknown` + narrowing als límits. |
+| BDD | PostgreSQL 16+ (Supabase com a proveïdor gestionat) | Schema-per-tenant necessita control total sobre `search_path` i DDL per schema. | Supabase només és infraestructura (hosting, backups, `pg_cron`). L'API pública de Supabase (Data API) està desactivada. |
+| Accés BDD | `pg` directe, prepared statements | Multitenancy amb `search_path` per transacció no encaixa amb un ORM que assumeixi un schema fix. | Totes les queries a `src/lib/db/[domini].ts`; cap agent afegeix Prisma/Drizzle/Kysely. |
+| Auth | JWT propi (`jose`, HS256) + `bcryptjs` + sessions a BD | El token porta `tenant_id`, `rol` i `jti`; cada petició comprova a `tenant_user_sessions` que la sessió segueix viva (§7). | Només `src/lib/auth/` toca `jose` i `bcryptjs`. |
+| Validació | Zod | Una sola font de tipus i validació als límits (API, Server Actions). | Tipus inferits amb `z.infer`, schemas a `src/lib/validations/`. |
+| Dades client | TanStack React Query v5 | Caché, invalidació i actualitzacions optimistes (cobrar un rebut, canviar l'estat d'una incidència). | Els components client només criden l'API a través dels hooks de `src/hooks/`. |
+| Xifratge de dades | AES-256-GCM a l'aplicació (`node:crypto`) | La connexió amb Supabase encara no és postquàntica: la clau i les dades en clar no hi han de viatjar (§10). | Cap query fa servir `pgp_sym_*`; tot passa per `src/lib/crypto/xifratge.ts`. |
+| PDF | `pdf-lib` | Genera els PDF dels informes al servidor, sense navegador ni serveis externs. | Només a `src/app/api/_lib/pdf-informe.ts`. |
+| Correu | Resend (opcional) | Enviar enllaços de recuperació de contrasenya. | Sense `RESEND_API_KEY` i `EMAIL_FROM`, el correu s'escriu al registre del servidor (Vercel Logs). |
+| Tests | Vitest + Testing Library | Integració nativa amb Vite i ràpid a CI. Els tests d'integració fan servir un PostgreSQL real. | Cap altre framework de test sense revisar aquest document. |
+| Deploy | Vercel | Integració nativa amb Next.js i amb GitHub. Cada merge a `main` desplega a producció. | El middleware corre en Edge Runtime: no pot obrir connexions a PostgreSQL. |
+| CI/CD | GitHub Actions | On viu el repositori. | Vegeu `docs/agents/AGENT_DEVOPS.md` i `.github/workflows/ci.yml`. |
 
-**Multitenancy — per què schema-per-tenant i no una columna `tenant_id` a totes les
-taules amb RLS:** els requisits (§4) exigeixen aïllament total i auditable entre
-agències. Un schema separat per tenant fa estructuralment impossible una fuita de dades
-per un `WHERE tenant_id = ...` oblidat en una query — l'aïllament no depèn de disciplina
-de codi a cada query de domini. El cost (DDL dinàmic, provisioning més complex) es
-considera acceptable donada la naturalesa sensible de les dades (contractes, dades
-personals, informació econòmica).
+**Multitenancy: per què schema-per-tenant i no una columna `tenant_id` amb RLS.** Els
+requisits (§4) exigeixen aïllament total i auditable entre agències. Un schema separat
+per tenant fa estructuralment impossible una fuita per un `WHERE tenant_id = ...`
+oblidat. El cost (DDL per schema, provisioning més complex) es considera acceptable
+donada la sensibilitat de les dades.
 
 ---
 
@@ -39,130 +40,121 @@ personals, informació econòmica).
 
 ```
 src/
-├── middleware.ts                      # protecció de rutes (Agent Auth Specialist)
+├── middleware.ts                      # verifica el JWT (Edge) i força el canvi de contrasenya temporal
 ├── app/
+│   ├── layout.tsx, providers.tsx      # lang="ca", QueryClientProvider, Toaster
 │   ├── (auth)/
-│   │   ├── layout.tsx                 # sense navegació de dashboard
-│   │   └── login/page.tsx
+│   │   ├── login/page.tsx
+│   │   ├── recuperar/page.tsx         # demanar un enllaç per correu
+│   │   └── restablir/page.tsx         # triar contrasenya nova amb l'enllaç
 │   ├── (dashboard)/
-│   │   ├── layout.tsx                 # navegació, resol tenant/rol, menú segons matriu de permisos
-│   │   ├── page.tsx                   # redirect a /informes (dashboard per defecte)
-│   │   ├── propietats/
-│   │   │   ├── page.tsx               # llistat
-│   │   │   ├── nou/page.tsx           # creació
-│   │   │   └── [id]/page.tsx          # detall/edició
-│   │   ├── propietaris/{page.tsx, nou/page.tsx, [id]/page.tsx}
-│   │   ├── inquilins/{page.tsx, nou/page.tsx, [id]/page.tsx}
-│   │   ├── contractes/{page.tsx, nou/page.tsx, [id]/page.tsx}
-│   │   ├── pagaments/{page.tsx, [id]/page.tsx, remeses/page.tsx}
-│   │   ├── incidencies/{page.tsx, nou/page.tsx, [id]/page.tsx}
-│   │   ├── informes/page.tsx          # dashboard analític
-│   │   └── configuracio/page.tsx      # només admin: tenant, usuaris
-│   ├── (portal)/                      # Portal del llogater — fase final, vegeu §9
+│   │   ├── layout.tsx                 # resol sessió, tenant i menú segons el rol
+│   │   ├── _lib/                      # session.ts (getDashboardSession, getModuleAccess), forbidden.tsx, dashboard-shell.tsx
+│   │   ├── page.tsx                   # redirigeix a /dashboard
+│   │   ├── dashboard/page.tsx         # indicadors
+│   │   ├── propietats/{page, nou, [id]}
+│   │   ├── propietaris/{page, nou, [id]}
+│   │   ├── inquilins/{page, nou, [id]}
+│   │   ├── contractes/{page, nou, [id]}
+│   │   ├── pagaments/{page, [id], remeses, liquidacions, liquidacions/[id]}
+│   │   ├── despeses/{page, nou, [id]}
+│   │   ├── incidencies/{page, nou, [id]}
+│   │   ├── informes/{page, [informe]} # 8 informes, en pantalla, PDF i CSV
+│   │   ├── configuracio/page.tsx      # només admin: agència i usuaris
+│   │   └── compte/page.tsx            # el meu compte: canvi de contrasenya
+│   ├── (portal)/                      # buit: Portal del llogater, fase final (§9)
 │   └── api/
-│       ├── propietats/{route.ts, [id]/route.ts}
-│       ├── propietaris/{route.ts, [id]/route.ts}
-│       ├── inquilins/{route.ts, [id]/route.ts}
-│       ├── contractes/{route.ts, [id]/route.ts}
-│       ├── pagaments/{route.ts, [id]/route.ts, remeses/route.ts}
-│       ├── incidencies/{route.ts, [id]/route.ts}
-│       └── informes/{dashboard/route.ts, [recurs]/export/route.ts}
+│       ├── _lib/                      # auth.ts (authenticate), handler.ts, export.ts, pdf-informe.ts
+│       ├── propietats/…               # [id], [id]/titulars, [id]/unitats, [id]/unitats/[unitatId]
+│       ├── propietaris/…, inquilins/… # [id], propietaris/[id]/propietats
+│       ├── contractes/…               # [id], resoldre, conceptes, garanties, avisos
+│       ├── pagaments/…                # [id], [id]/cobrar, generar, remeses
+│       ├── liquidacions/…             # [id], [id]/pagar
+│       ├── despeses/…, incidencies/…  # incidencies/[id]/comentaris, resoldre
+│       ├── documents/…                # [id], [id]/parts/[idx], [id]/completar
+│       └── informes/…                 # dashboard, llistats/[informe], [recurs]/export
 ├── components/
-│   ├── ui/                            # primitives shadcn/ui
-│   └── shared/                        # DataTable, StatusBadge, EmptyState, ErrorState, ConfirmDialog, FormField...
+│   ├── ui/                            # primitives (botó, input, diàleg, pestanyes, toast...)
+│   ├── shared/                        # DataTable, StatusBadge, EmptyState, ErrorState, LoadingSkeleton, ConfirmDialog, FormField, AppShell...
+│   └── lib/utils.ts                   # cn()
 ├── features/
-│   └── [modul]/                       # propietats, propietaris, inquilins, contractes, pagaments, incidencies, informes
-│       ├── components/                # components propis del mòdul
-│       ├── hooks/                     # React Query (Agent State & Data)
-│       ├── actions.ts                 # Server Actions de mutació
+│   └── [modul]/                       # auth, configuracio, propietats, propietaris, inquilins, persones,
+│       │                              # contractes, pagaments, liquidacions, despeses, incidencies, documents, informes
+│       ├── components/                # vistes del mòdul (llistat, detall, formularis)
+│       ├── hooks/index.ts             # buit (vestigi): els hooks reals són a src/hooks/
+│       ├── actions.ts                 # Server Actions (només auth i configuració)
 │       └── types.ts
+├── hooks/
+│   ├── api-client.ts                  # apiFetch: envelope { data, meta } / { error }
+│   ├── query-client.ts                # configuració global de React Query
+│   └── use-[recurs].ts                # hooks de lectura i mutació per recurs
 ├── lib/
-│   ├── db/
-│   │   ├── pool.ts                    # pool de connexions pg
-│   │   ├── propietats.ts, persones.ts, contractes.ts, pagaments.ts, incidencies.ts, informes.ts
-│   ├── auth/
-│   │   ├── jwt.ts, password.ts, session.ts, tenant-context.ts, rbac.ts
-│   ├── validations/
-│   │   ├── propietats.ts, persones.ts, contractes.ts, pagaments.ts, incidencies.ts
+│   ├── auth/                          # jwt, password, session (sessioVigent), tenant-context, rbac, recuperacio
+│   ├── crypto/xifratge.ts             # AES-256-GCM i hash de cerca
+│   ├── db/                            # pool, una funció per operació i domini, pagination, pg-error, tenants
+│   ├── validations/                   # schemas Zod per domini
+│   ├── email.ts                       # enviament de correu (Resend o registre)
 │   ├── logger.ts
-│   └── errors.ts
+│   └── errors.ts                      # apiSuccess / apiError
 └── types/
-    └── index.ts                       # tipus compartits que no deriven d'un schema Zod
 ```
 
 **Regla de propietat de directoris** (per evitar solapaments entre agents):
 
 | Directori | Agent propietari |
 |---|---|
-| `src/middleware.ts`, `src/lib/auth/**` | Auth Specialist |
+| `src/middleware.ts`, `src/lib/auth/**`, `src/lib/crypto/**` | Auth Specialist |
 | `src/app/api/**`, `src/lib/db/**`, `src/lib/validations/**` | API Engineer |
 | `src/components/ui/**`, `src/components/shared/**` | UI Components |
-| `src/features/[modul]/components|actions.ts|types.ts`, `src/app/(dashboard)/**` | Feature Developer |
-| `src/features/[modul]/hooks/**` | State & Data |
-| `src/lib/logger.ts`, `src/lib/errors.ts`, `src/types/**` | Arquitecte (aquest document en defineix el contracte; qualsevol agent hi pot afegir tipus/helpers seguint-lo) |
+| `src/features/[modul]/components|actions.ts|types.ts`, `src/app/(dashboard)/**`, `src/app/(auth)/**` | Feature Developer |
+| `src/hooks/**` | State & Data |
+| `src/lib/logger.ts`, `src/lib/errors.ts`, `src/lib/email.ts`, `src/types/**` | Arquitecte (aquest document en defineix el contracte) |
 
-El **Portal del llogater** ((portal), mòdul 3.9 de `docs/requirements.md`) es reserva
-una carpeta pròpia amb `layout.tsx` i autenticació separada. No es desenvolupa en
-aquesta primera passada — vegeu §9.
+El **Portal del llogater** (`(portal)`, mòdul 3.9 de `docs/requirements.md`) té la
+carpeta reservada però buida — vegeu §9.
 
 ---
 
 ## 3. Convencions de Next.js App Router
 
-- **Route groups**: `(auth)` (login, sense navegació), `(dashboard)` (aplicació interna,
-  requereix JWT vàlid amb rol `admin`/`gestor`/`comptable`), `(portal)` (fase final,
-  requereix credencials de llogater, separades de `tenant_users`).
-- **`layout.tsx`**: cada route group té el seu propi layout arrel. El de `(dashboard)`
-  resol la sessió i el rol una única vegada i el propaga via context de React Server
-  Components (no via prop drilling manual a cada pàgina).
-- **`loading.tsx`**: obligatori a cada segment que faci una consulta que pugui trigar
-  (llistats, detall) — mostra l'`LoadingSkeleton` d'`docs/agents/AGENT_UI_COMPONENTS.md`,
-  mai un spinner genèric sense forma.
-- **`error.tsx`**: obligatori a cada segment de `(dashboard)` — captura errors inesperats
-  de renderitzat/fetch i mostra l'`ErrorState`, amb acció de reintentar.
-- **`not-found.tsx`**: per a detalls d'entitat amb `id` inexistent (`404` intencionat,
-  no un error).
-- **Route handler vs Server Action**: un **route handler** (`app/api/**`) és per a
-  qualsevol endpoint consumit per **TanStack React Query** al client, o per
-  integracions externes (exports CSV/PDF). Una **Server Action** (`features/[modul]/actions.ts`)
-  és per a mutacions disparades directament des d'un formulari renderitzat al servidor.
-  Mai es duplica lògica entre tots dos: la Server Action i el route handler equivalent
-  criden la mateixa funció de `src/lib/db/[domini].ts`.
-- **Metadata**: `generateMetadata` per pàgina amb títol coherent amb el mòdul;
-  `lang="ca"` fixat a `app/layout.tsx` arrel.
-- **Revalidació**: les Server Actions que muten dades criden `revalidatePath` sobre la
-  ruta de llistat i de detall afectades; no es fa `router.refresh()` manual des del
-  client per a aquest cas.
+- **Route groups**: `(auth)` (login i recuperació de contrasenya, sense navegació),
+  `(dashboard)` (aplicació interna, requereix sessió amb rol `admin`/`gestor`/`comptable`),
+  `(portal)` (fase final, credencials de llogater separades de `tenant_users`).
+- **`layout.tsx`**: el de `(dashboard)` resol la sessió una sola vegada
+  (`getDashboardSession`) i pinta el menú segons el rol.
+- **Pàgines**: cada `page.tsx` és un Server Component que comprova el permís del mòdul
+  (`getModuleAccess(modul, accio)`, que mostra `<Forbidden />` si no en té) i pinta la
+  vista client del mòdul (`src/features/[modul]/components/*-view.tsx`).
+- **Estats de càrrega i error**: no hi ha `loading.tsx` ni `error.tsx` per segment. Les
+  vistes client mostren `LoadingSkeleton` mentre el hook carrega i `ErrorState` (amb
+  "Torna-ho a provar") si falla.
+- **Route handler vs Server Action**:
+  - Els mòduls de domini (propietats, persones, contractes, pagaments, liquidacions,
+    despeses, incidències, documents, informes) llegeixen i escriuen a través dels
+    **route handlers** de `app/api/**`, cridats pels hooks de React Query. Això dona
+    invalidació de caché i actualitzacions optimistes.
+  - Les **Server Actions** (`features/*/actions.ts`) es reserven per a formularis que no
+    passen per React Query: login, logout, canvi i recuperació de contrasenya, i
+    configuració de l'agència i dels usuaris.
+  - Mai es duplica lògica: tots dos camins criden la mateixa funció de `src/lib/db/`.
+- **Metadata**: `metadata` per pàgina amb el títol del mòdul (`"Propietats · Gestinmo"`);
+  `lang="ca"` a `app/layout.tsx`.
 
 ---
 
 ## 4. Server Components vs Client Components
 
 **Per defecte, Server Component.** Un component només és Client Component
-(`'use client'`) quan necessita com a mínim una d'aquestes coses:
+(`'use client'`) quan necessita com a mínim una d'aquestes coses: estat local, efectes,
+event handlers, hooks de React Query o APIs del navegador.
 
-- Estat local (`useState`, `useReducer`).
-- Efectes (`useEffect`).
-- Event handlers interactius (`onClick`, `onChange`, ...) que no es poden expressar com
-  a Server Action directa sobre un `<form>`.
-- Hooks de React Query (Agent State & Data).
-- APIs només disponibles al navegador (`localStorage`, `window`, ...).
+**Patró de pàgina**: la pàgina (servidor) resol sessió, rol i permisos i passa a la vista
+client només dades serialitzables (`id`, `canWrite`, etc.). La vista client carrega les
+dades amb els hooks de `src/hooks/`. Mai es passen objectes de connexió a BD ni el JWT.
 
-**Regla de fulla**: el `'use client'` es col·loca al component més petit i profund
-possible (el botó, el camp de formulari, el diàleg de confirmació), mai a la pàgina
-sencera. Una pàgina de llistat és Server Component encara que contingui una taula amb
-ordenació interactiva: només la cel·la/capçalera que gestiona l'ordenació és client.
-
-**Pas de dades Server → Client**: només props serialitzables (JSON-compatibles, dates
-com a `string` ISO, mai objectes de connexió a BD, funcions no serialitzades, ni el JWT
-sencer — com a màxim `tenant_id` i `rol` ja resolts). Els Server Components poden
-consultar `src/lib/db/[domini].ts` directament (dins de `withTenantContext`, §7); els
-Client Components mai ho fan — usen els hooks de l'Agent State & Data, que criden
-`app/api/**`.
-
-**Formularis**: `<form action={serverAction}>` amb `useActionState` al Client Component
-mínim que envolta el formulari, per mostrar estat d'enviament i errors de validació
-camp a camp.
+**Formularis**: els de domini fan servir el hook de mutació corresponent i mostren els
+errors per camp que retorna l'API (`error.fields`). Els d'auth i configuració fan servir
+`<form action={serverAction}>` amb `useActionState`.
 
 ---
 
@@ -180,43 +172,34 @@ type ApiError = {
     code: 'VALIDATION_ERROR' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND'
         | 'CONFLICT' | 'INTERNAL_ERROR';
     message: string;
-    fields?: Record<string, string>; // detall per camp, ex: sortida de Zod .flatten()
+    fields?: Record<string, string>; // detall per camp, ex: sortida de Zod
   };
 };
 ```
 
 Helpers centralitzats a `src/lib/errors.ts` (`apiError(code, message, fields?)`,
-`apiSuccess(data, meta?)`) perquè cap route handler construeixi l'envelope a mà.
+`apiSuccess(data, meta?)`) i a `src/app/api/_lib/handler.ts`, perquè cap route handler
+construeixi l'envelope a mà.
 
 ### 5.2 Codis HTTP
 
 | Codi | Ús |
 |---|---|
 | 400 | Validació Zod fallida |
-| 401 | No autenticat (token absent/invàlid/expirat/sessió revocada) |
-| 403 | Autenticat però sense permís segons la matriu de rols (`docs/requirements.md` §2.2) |
-| 404 | Recurs no trobat (o pertanyent a un altre tenant — mai es distingeix la resposta entre "no existeix" i "no és teu") |
-| 409 | Conflicte amb una regla de negoci (ex: violació de `contractes_unitat_actiu_idx`, suma de percentatges de titularitat ≠ 100) — la capa d'API tradueix l'excepció de PostgreSQL a un missatge llegible, mai exposa el detall intern del driver |
-| 500 | Error inesperat — es registra amb `logger.error` (§6) i es retorna un missatge genèric |
+| 401 | No autenticat (token absent, invàlid o expirat, sessió revocada o usuari desactivat) |
+| 403 | Autenticat però sense permís segons la matriu de rols (`docs/requirements.md` §2.2), o amb una contrasenya temporal pendent de canviar |
+| 404 | Recurs no trobat (o d'un altre tenant: mai es distingeix entre "no existeix" i "no és teu") |
+| 409 | Conflicte amb una regla de negoci. `src/lib/db/pg-error.ts` tradueix l'error de PostgreSQL a un missatge llegible; `BusinessRuleError` fa el mateix per a les regles que comprova l'aplicació |
+| 500 | Error inesperat: es registra amb `logger.error` i es retorna un missatge genèric |
 
 ### 5.3 Server Actions
 
-Retornen un objecte d'estat compatible amb `useActionState`, mai llencen una excepció no
-controlada cap al client:
-
-```ts
-type ActionState =
-  | { status: 'idle' }
-  | { status: 'success'; data: unknown }
-  | { status: 'error'; message: string; fields?: Record<string, string> };
-```
+Retornen un objecte d'estat compatible amb `useActionState` (missatge i errors per camp),
+mai una excepció no controlada cap al client.
 
 ### 5.4 UI
 
-`error.tsx` per segment (§3) per a errors de renderitzat/fetch inesperats.
-`docs/ux-flows.md` (Agent UX) defineix els missatges concrets mostrats a l'usuari per a
-cada `code`/regla de negoci; aquest document només fixa el contracte tècnic que aquells
-missatges han de consumir.
+`docs/ux-flows.md` defineix els missatges concrets per a cada `code` i regla de negoci.
 
 ---
 
@@ -226,62 +209,57 @@ missatges han de consumir.
 
 | Nivell | Ús |
 |---|---|
-| `debug` | Detall de desenvolupament, desactivat en producció per defecte |
+| `debug` | Detall de desenvolupament, desactivat en producció |
 | `info` | Esdeveniments normals rellevants (login correcte, tenant provisionat) |
-| `warn` | Situacions recuperables però anòmales (intent de login fallit, rebuig 403/409) |
-| `error` | Excepcions no esperades (500), sempre amb `stack` i context de la petició |
+| `warn` | Situacions recuperables però anòmales (login fallit, correu no enviat) |
+| `error` | Excepcions no esperades (500), amb `stack` |
 
 ### 6.2 Format
 
-JSON estructurat via `src/lib/logger.ts` (`logger.info(msg, context)`, etc.), amb com a
-mínim: `timestamp`, `level`, `message`, `requestId` (generat per petició, propagat als
-logs d'una mateixa transacció HTTP), `tenantId` (si ja resolt), mai el JWT sencer ni el
-`password_hash`.
+JSON estructurat via `src/lib/logger.ts` (`logger.info(msg, context)`), amb `timestamp`,
+`level`, `message` i el context. Mai el JWT sencer ni el `password_hash`.
 
-### 6.3 Què no es loguetja mai
+### 6.3 Què no es registra mai
 
-Contrasenyes (en cap forma), tokens JWT complets, IBAN complet (es pot loguejar
-truncat/emmascarat si cal per a diagnòstic), NIF/dades personals d'inquilins més enllà
-del seu `id` — coherent amb el requisit RGPD de `docs/requirements.md` §4.
+Contrasenyes, tokens JWT complets, claus (`JWT_SECRET`, `DATA_ENCRYPTION_KEY`), IBAN o NIF
+d'inquilins i propietaris. Excepció controlada: mentre no hi hagi proveïdor de correu, el
+correu de recuperació de contrasenya (amb l'enllaç) es registra amb `warn` perquè
+l'administrador el pugui fer arribar.
 
 ### 6.4 Logging tècnic vs. auditoria de negoci
 
-Són coses diferents i **no s'han de confondre**:
-- **Logging tècnic** (`src/lib/logger.ts`) — per a diagnòstic d'incidents d'infraestructura;
-  rotatiu, pot no persistir indefinidament, viu fora de PostgreSQL (stdout capturat per
-  Vercel).
-- **Auditoria de negoci** (taula `auditoria` de `docs/db-schema.md`, alimentada per
-  triggers de BD) — registre permanent i legal de qui ha modificat què, exigit pel
-  requisit no funcional d'auditoria. Cap agent ha de intentar substituir l'auditoria de
-  BD per logging d'aplicació, ni a l'inrevés.
+- **Logging tècnic** (`src/lib/logger.ts`): diagnòstic, viu fora de PostgreSQL (stdout
+  capturat per Vercel).
+- **Auditoria de negoci** (taula `auditoria` de cada tenant, alimentada per triggers):
+  registre permanent de qui ha modificat què. Cap dels dos substitueix l'altre.
 
 ---
 
-## 7. Multitenancy a nivell d'aplicació
+## 7. Multitenancy i sessió a nivell d'aplicació
 
-Aquest és el contracte que **Auth Specialist**, **API Engineer** i **Database
-Engineer** han de complir sense divergències:
+Contracte que **Auth Specialist**, **API Engineer** i **Database Engineer** han de complir:
 
-1. El `tenant_id` d'una petició es resol **únicament** a partir del JWT verificat
-   (`payload.tenant_id`), mai d'un paràmetre de ruta o query string sense contrastar-lo
-   contra el token.
-2. Abans de qualsevol query de domini, s'obre una transacció que fixa:
+1. **Middleware (Edge)**: verifica la signatura i la caducitat del JWT, redirigeix a
+   `/login` (o 401 a `/api/**`) i, si el token porta `canvi_contrasenya`, només deixa anar
+   a `/compte`. No consulta la base de dades.
+2. **A cada petició al servidor**, `authenticate` (route handlers) i
+   `getDashboardSession` (pàgines) tornen a verificar el JWT i criden `sessioVigent`:
+   la sessió (`jti`) ha d'existir, no estar revocada ni caducada, i l'usuari ha de
+   continuar actiu. El **rol es llegeix de la base de dades**, no del token, perquè
+   desactivar un usuari o canviar-li el rol tingui efecte de seguida.
+3. El `tenant_id` surt **únicament** del JWT verificat, mai d'un paràmetre de la petició.
+4. Abans de cap query de domini, `withTenantContext` (`src/lib/auth/tenant-context.ts`)
+   obre una transacció i fixa, amb `set_config(..., true)` i paràmetres vinculats:
    ```sql
-   SET LOCAL search_path TO tenant_<uuid>, public;
-   SET LOCAL app.tenant_id = '<uuid>';
-   SET LOCAL app.current_user_id = '<tenant_user_id>';
+   SELECT set_config('search_path', 'tenant_<uuid>, public, extensions', true);
+   SELECT set_config('app.tenant_id', '<uuid>', true);
+   SELECT set_config('app.current_user_id', '<tenant_user_id>', true);
    ```
-   Aquest patró es concentra en una única funció (`withTenantContext`, a
-   `src/lib/auth/tenant-context.ts`, responsabilitat de l'Auth Specialist): cap altra
-   part del codi fixa `search_path` manualment.
-3. El `tenant_id` es valida com a UUID **abans** d'interpolar-lo en el nom de l'schema
-   (encara que sigui via `format()` parametritzat de `pg`): mai concatenació directa
-   d'un valor no verificat en una sentència DDL/DML.
-4. Els route handlers i Server Actions reben sempre el `payload` del JWT ja verificat
-   pel middleware/helper d'autenticació; no re-verifiquen el token, però sí criden
-   `can(rol, modul, accio)` (RBAC, `src/lib/auth/rbac.ts`) abans d'executar cap operació.
-5. Una resposta `404` es retorna igual tant si un recurs no existeix com si pertany a un
-   altre tenant: mai es filtra informació sobre l'existència de dades d'altres agències.
+   El `tenant_id` es valida com a UUID abans de construir el nom de l'schema. Cap altra
+   part del codi fixa `search_path`.
+5. Cada route handler i Server Action crida `can(rol, modul, accio)`
+   (`src/lib/auth/rbac.ts`) abans d'operar.
+6. Un `404` es retorna igual si el recurs no existeix o és d'un altre tenant.
 
 ---
 
@@ -289,33 +267,55 @@ Engineer** han de complir sense divergències:
 
 ```mermaid
 flowchart LR
-  A[Client Component] -->|hook React Query| B[app/api/mòdul/route.ts]
-  C[Server Component] -->|crida directa dins withTenantContext| E[lib/db/mòdul.ts]
-  D[Formulari] -->|Server Action| F[features/mòdul/actions.ts]
-  F -->|valida Zod + can| E
-  B -->|valida Zod + can| E
-  E -->|SET search_path + prepared statement| G[(PostgreSQL — schema de tenant)]
-  G --> E --> B --> A
-  G --> E --> F -->|revalidatePath| C
+  P[page.tsx — Server Component] -->|getModuleAccess| S[(sessió + rol a BD)]
+  P --> V[Vista client]
+  V -->|hook de src/hooks| A[app/api/mòdul/route.ts]
+  F[Formulari d'auth o configuració] -->|Server Action| X[features/mòdul/actions.ts]
+  A -->|authenticate + Zod + can| D[lib/db/mòdul.ts]
+  X -->|Zod + can| D
+  D -->|withTenantContext + prepared statement| G[(PostgreSQL — schema del tenant)]
+  D -->|xifrar / desxifrar| C[lib/crypto/xifratge.ts]
 ```
 
-Dos camins d'escriptura (route handler i Server Action) conflueixen sempre a la mateixa
-funció de `src/lib/db/[domini].ts`: no hi ha lògica de domini duplicada entre tots dos.
+Els dos camins d'escriptura conflueixen a la mateixa funció de `src/lib/db/[domini].ts`.
 
 ---
 
-## 9. Decisions pendents / fora d'abast
+## 9. Decisions pendents i decisions preses
 
-- **Portal del llogater** (`docs/requirements.md` §3.9): es reserva el route group
-  `(portal)` i un mecanisme d'autenticació separat de `tenant_users` (credencials
-  pròpies per persona amb `tipus = 'inquili'`), amb un `rol` diferenciat al JWT. Es
-  dissenyarà en detall quan s'aborni aquesta fase — no bloqueja cap altre mòdul.
-- **Notificacions per email** (rebuts vençuts, respostes a incidències del portal):
-  proveïdor concret (Resend, SES, ...) no decidit; queda fora d'abast d'aquesta primera
-  passada d'arquitectura.
-- **Internacionalització** més enllà del català: `docs/requirements.md` §4 la marca com
-  a no requerida en aquesta fase; l'estructura de `src/app` no inclou `[locale]` per no
-  introduir complexitat prematura.
-- **pg_cron per a `marcar_pagaments_vencuts()`** (`docs/db-schema.md` §6): la
-  programació concreta (pg_cron vs. job extern de GitHub Actions/Vercel Cron) és
-  responsabilitat de l'Agent DevOps, no d'aquest document.
+**Pendents**
+
+- **Portal del llogater** (`docs/requirements.md` §3.9): route group `(portal)` reservat i
+  buit. Autenticació separada de `tenant_users` (credencials pròpies per persona amb
+  `tipus = 'inquili'`) amb un `rol` diferenciat al JWT. Es dissenyarà quan s'abordi.
+- **Internacionalització** més enllà del català: no requerida (`docs/requirements.md` §4).
+
+**Preses (abans figuraven com a pendents)**
+
+- **Rebuts vençuts i mora**: `pg_cron` a Supabase executa cada nit
+  `marcar_pagaments_vencuts_tots_tenants()` (`docs/db-schema.md` §6).
+- **Correu**: Resend, opcional. Ara només s'envien enllaços de recuperació de
+  contrasenya; activar-lo necessita un domini verificat.
+- **Rebuts mensuals**: es generen amb el botó "Generar rebuts del mes", no
+  automàticament.
+
+---
+
+## 10. Seguretat
+
+- **Xifratge de dades sensibles**: NIF, email, IBAN, NIF del representant i documents
+  adjunts es xifren a l'aplicació amb AES-256-GCM (`DATA_ENCRYPTION_KEY`), lligats a la
+  seva fila i columna. La clau no s'envia mai a la base de dades. Detall a
+  `docs/db-schema.md` §7.1.
+- **Transport**: navegador ↔ Vercel fa servir intercanvi de claus postquàntic
+  (`X25519MLKEM768`). Vercel ↔ Supabase encara és clàssic (`X25519`); per això el
+  xifratge es fa abans d'enviar les dades.
+- **Capçaleres** (`next.config.ts`): CSP `frame-ancestors 'none'`, `X-Frame-Options:
+  DENY`, `nosniff`, `Referrer-Policy` i `Permissions-Policy`; sense `X-Powered-By`.
+- **Redireccions**: el paràmetre `from` del login només admet rutes internes
+  (`src/features/auth/safe-redirect.ts`).
+- **Base de dades**: Data API de Supabase desactivada, `anon`/`authenticated` sense cap
+  permís, RLS activa a totes les taules (sense polítiques per a aquests rols). L'app
+  es connecta amb el rol de servei.
+- **Contrasenyes**: bcrypt; bloqueig temporal per intents fallits; enllaços de
+  recuperació de 30 minuts, d'un sol ús, desats només com a hash SHA-256.

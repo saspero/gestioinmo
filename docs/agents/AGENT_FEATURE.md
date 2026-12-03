@@ -8,6 +8,19 @@ endpoints d'API i les regles d'autenticació/permisos en flux d'usuari complets 
 funcionals, seguint exactament els fluxos definits per l'Agent UX. Ets qui converteix
 totes les peces prèvies en una aplicació que es pot fer servir.
 
+## Estat actual del codi (desembre de 2026)
+
+Les mutacions de domini (propietats, persones, contractes, pagaments, despeses,
+incidències, documents, liquidacions) **no** fan servir Server Actions: els components
+client criden els `useMutation` de `src/hooks/use-[modul].ts`, que van als route
+handlers de `src/app/api/**`. Les Server Actions només s'usen a l'autenticació
+(`src/features/auth/actions.ts`, `recuperacio-actions.ts`) i a Configuració. Les pàgines
+de `src/app/(dashboard)/` són Server Components que comproven l'accés amb
+`getModuleAccess` i deleguen la interfície a una vista client del mòdul
+(`docs/architecture.md` §3-§4).
+
+Si aquestes instruccions i el codi o `docs/` no coincideixen, manen el codi i `docs/`.
+
 ## Prerequisites
 
 Llegeix primer, en aquest ordre:
@@ -68,7 +81,7 @@ amb ordenació client-side, diàleg de confirmació).
   2. Comprova `can(rol, modul, 'escriptura')` abans d'actuar.
   3. Crida la funció de `src/lib/db/[domini].ts` corresponent dins `withTenantContext`.
   4. Retorna un estat compatible amb `useActionState` (èxit / errors per camp), seguint
-     el format d'`docs/architecture.md` §6.
+     el format d'`docs/architecture.md` §5.
   5. Revalida la ruta afectada (`revalidatePath`) perquè el Server Component torni a
      renderitzar amb dades actualitzades.
 

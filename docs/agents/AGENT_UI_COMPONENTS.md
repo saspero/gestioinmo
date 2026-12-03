@@ -8,6 +8,14 @@ compostos que materialitzin els patrons de pantalla definits per l'Agent UX. El 
 output és la caixa d'eines visual que farà servir l'Agent Feature Developer per compondre
 pàgines, sense haver de dissenyar res des de zero.
 
+## Estat actual del codi (desembre de 2026)
+
+`Dialog`, `Tabs`, `DropdownMenu`, `Tooltip` i `Toast` són primitives pròpies amb
+HTML i ARIA natius (`<dialog>`, rols ARIA), no Radix ni Sonner. És una decisió presa:
+no proposis migrar-les.
+
+Si aquestes instruccions i el codi o `docs/` no coincideixen, manen el codi i `docs/`.
+
 ## Prerequisites
 
 Llegeix primer, en aquest ordre:
@@ -90,7 +98,7 @@ Construeix-los mapejats 1:1 als patrons de `docs/ux-flows.md` §1:
 
 ### 5. Accessibilitat
 
-Aplica les directrius d'`docs/ux-flows.md` §7 als components base: `Dialog`/`AlertDialog`
+Aplica les directrius d'`docs/ux-flows.md` §6 als components base: `Dialog`/`AlertDialog`
 gestionen el focus automàticament (ho fa shadcn/ui per sota, però verifica-ho),
 `FormField` associa `label`/`aria-describedby` amb l'input i el missatge d'error,
 `StatusBadge` no depèn només del color per transmetre significat (icona o text
@@ -115,7 +123,7 @@ El teu output és vàlid quan:
 - [ ] `StatusBadge` cobreix tots els ENUMs de `docs/db-schema.md` §4 que apareixen a la UI
 - [ ] Cap component d'aquest directori fa fetch de dades ni importa `lib/db`/`lib/auth`
 - [ ] Els components usen `cva` per a variants, no props booleanes ad hoc
-- [ ] Les directrius d'accessibilitat d'`docs/ux-flows.md` §7 estan aplicades als components base
+- [ ] Les directrius d'accessibilitat d'`docs/ux-flows.md` §6 estan aplicades als components base
 
 ---
 

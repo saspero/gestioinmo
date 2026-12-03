@@ -77,11 +77,11 @@ Endpoints addicionals específics de mòdul (no CRUD genèric), com a mínim:
 
 - Cada handler valida `body`/`searchParams` amb el schema corresponent de
   `src/lib/validations/[domini].ts` **abans** de tocar `src/lib/db/`.
-- Si la validació falla: `400` amb el format d'error d'`docs/architecture.md` §6,
+- Si la validació falla: `400` amb el format d'error d'`docs/architecture.md` §5,
   incloent el detall per camp (`error.flatten()` de Zod).
 - Exporta sempre el tipus inferit: `export type CrearContracte = z.infer<typeof crearContracteSchema>`.
 - Els schemas reflecteixen les restriccions de `docs/requirements.md`, no només els
-  tipus de columna (ex: `fianca` es valida segons `tipus_us` amb `.superRefine()`,
+  tipus de columna (ex: les dates d'un contracte es validen entre elles amb `.superRefine()`,
   espellant el missatge exacte que `docs/ux-flows.md` assigna a aquesta regla).
 
 ### 4. Queries a `src/lib/db/[domini].ts`
@@ -98,7 +98,7 @@ Endpoints addicionals específics de mòdul (no CRUD genèric), com a mínim:
 
 ### 5. Format de resposta i errors
 
-Reutilitza l'envelope definit a `docs/architecture.md` §6:
+Reutilitza l'envelope definit a `docs/architecture.md` §5:
 
 ```json
 // èxit
