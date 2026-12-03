@@ -1,10 +1,12 @@
-// Xifratge de camps sensibles (docs/db-schema.md §7.1): `nif`/`iban`/`email` es
-// desxifren/xifren amb `pgp_sym_decrypt`/`pgp_sym_encrypt` (pgcrypto), passant
-// `DB_ENCRYPTION_KEY` com a paràmetre preparat — mai amb `SET`/`SET LOCAL` (quedaria
-// als logs de sessió) ni interpolat a la sentència. Totes les queries reserven `$1`
-// per a la clau perquè els SELECT amb columnes desxifrades siguin consistents.
+// Camps sensibles (docs/db-schema.md §7.1): `nif`, `email`, `iban` i `representant_nif`
+// es xifren i desxifren a l'aplicació amb `src/lib/crypto/xifratge.ts` (AES-256-GCM).
+// A la base de dades només hi arriben els valors ja xifrats: la clau no hi viatja mai.
+// Cada valor queda lligat a la seva fila i columna (`contextCamp`), i per això l'`id`
+// de la persona es genera aquí abans d'inserir-la.
 
+import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import { desxifrarText, hashCerca, xifrarText } from '../crypto/xifratge';
 import { BusinessRuleError } from './business-error';
 import { buildLimitOffsetClause, buildOrderByClause, buildMeta } from './pagination';
 import type { LlistarPersonesQuery, ActualitzarPersona } from '../validations/persones';
@@ -31,27 +33,44 @@ export interface Persona {
   updatedAt: string;
 }
 
-export function getEncryptionKey(): string {
-  const key = process.env.DB_ENCRYPTION_KEY;
-  if (!key) {
-    throw new Error('DB_ENCRYPTION_KEY no configurada.');
-  }
-  return key;
+type CampXifrat = 'nif_enc' | 'email_enc' | 'iban_enc' | 'representant_nif_enc';
+
+/** Dades autenticades de cada valor xifrat: el lliga a la seva taula, columna i fila. */
+export function contextCamp(columna: CampXifrat, personaId: string): string {
+  return `persones.${columna}:${personaId}`;
 }
+
+type FilaPersona = Omit<Persona, 'nif' | 'email' | 'iban' | 'representantNif'> & {
+  nifEnc: Buffer | null;
+  emailEnc: Buffer | null;
+  ibanEnc: Buffer | null;
+  representantNifEnc: Buffer | null;
+};
 
 const PERSONA_COLUMNS = `
   id, tipus, nom, cognoms,
-  pgp_sym_decrypt(nif_enc, $1) AS nif,
-  pgp_sym_decrypt(email_enc, $1) AS email,
+  nif_enc AS "nifEnc",
+  email_enc AS "emailEnc",
   telefon,
-  pgp_sym_decrypt(iban_enc, $1) AS iban,
+  iban_enc AS "ibanEnc",
   adreca, notes, estat_inquili AS "estatInquili",
   persona_juridica AS "personaJuridica",
   representant_nom AS "representantNom",
-  pgp_sym_decrypt(representant_nif_enc, $1) AS "representantNif",
+  representant_nif_enc AS "representantNifEnc",
   representant_carrec AS "representantCarrec",
   created_at AS "createdAt", updated_at AS "updatedAt"
 `;
+
+function desxifrarPersona(fila: FilaPersona): Persona {
+  const { nifEnc, emailEnc, ibanEnc, representantNifEnc, ...resta } = fila;
+  return {
+    ...resta,
+    nif: desxifrarText(nifEnc, contextCamp('nif_enc', fila.id)),
+    email: desxifrarText(emailEnc, contextCamp('email_enc', fila.id)),
+    iban: desxifrarText(ibanEnc, contextCamp('iban_enc', fila.id)),
+    representantNif: desxifrarText(representantNifEnc, contextCamp('representant_nif_enc', fila.id)),
+  };
+}
 
 const PERSONES_SORT_COLUMNS = ['nom', 'cognoms', 'created_at'] as const;
 
@@ -60,9 +79,8 @@ export async function llistarPersones(
   tipus: TipusPersona,
   query: LlistarPersonesQuery
 ): Promise<{ data: Persona[]; meta: { page: number; pageSize: number; total: number } }> {
-  const key = getEncryptionKey();
-  const conditions: string[] = ['deleted_at IS NULL', 'tipus = $2'];
-  const values: unknown[] = [key, tipus];
+  const conditions: string[] = ['deleted_at IS NULL', 'tipus = $1'];
+  const values: unknown[] = [tipus];
 
   if (query.q) {
     values.push(`%${query.q}%`);
@@ -77,27 +95,24 @@ export async function llistarPersones(
   const orderBy = buildOrderByClause(query, PERSONES_SORT_COLUMNS, 'nom');
   const { clause: limitOffset, values: limitOffsetValues } = buildLimitOffsetClause(query, values.length + 1);
 
-  const { rows } = await client.query<Persona>(
+  const { rows } = await client.query<FilaPersona>(
     `SELECT ${PERSONA_COLUMNS} FROM persones ${where} ${orderBy} ${limitOffset}`,
     [...values, ...limitOffsetValues]
   );
-  // El recompte no desxifra res, però `where` numera els filtres a partir de `$2`:
-  // `$1` s'ha de declarar igualment i va a NULL perquè la clau no viatgi sense necessitat.
   const { rows: countRows } = await client.query<{ total: string }>(
-    `SELECT count(*)::text AS total FROM persones ${where} AND $1::text IS NULL`,
-    [null, ...values.slice(1)]
+    `SELECT count(*)::text AS total FROM persones ${where}`,
+    values
   );
 
-  return { data: rows, meta: buildMeta(query, Number(countRows[0]?.total ?? 0)) };
+  return { data: rows.map(desxifrarPersona), meta: buildMeta(query, Number(countRows[0]?.total ?? 0)) };
 }
 
 export async function obtenirPersona(client: PoolClient, id: string, tipus: TipusPersona): Promise<Persona | null> {
-  const key = getEncryptionKey();
-  const { rows } = await client.query<Persona>(
-    `SELECT ${PERSONA_COLUMNS} FROM persones WHERE id = $2 AND tipus = $3 AND deleted_at IS NULL`,
-    [key, id, tipus]
+  const { rows } = await client.query<FilaPersona>(
+    `SELECT ${PERSONA_COLUMNS} FROM persones WHERE id = $1 AND tipus = $2 AND deleted_at IS NULL`,
+    [id, tipus]
   );
-  return rows[0] ?? null;
+  return rows[0] ? desxifrarPersona(rows[0]) : null;
 }
 
 interface CrearPersonaInput {
@@ -116,44 +131,33 @@ interface CrearPersonaInput {
 }
 
 export async function crearPersona(client: PoolClient, tipus: TipusPersona, input: CrearPersonaInput): Promise<Persona> {
-  const key = getEncryptionKey();
+  const id = randomUUID();
   // Física: sense representant. Jurídica: sense cognoms (constraint persones_juridica_coherent).
   const juridica = input.personaJuridica ?? false;
-  const { rows } = await client.query<{ id: string }>(
-    `INSERT INTO persones (tipus, nom, cognoms, nif_enc, nif_hash, email_enc, telefon, iban_enc, adreca, notes,
+  await client.query(
+    `INSERT INTO persones (id, tipus, nom, cognoms, nif_enc, nif_hash, email_enc, telefon, iban_enc, adreca, notes,
                            persona_juridica, representant_nom, representant_nif_enc, representant_carrec)
-     VALUES (
-       $1, $2, $3,
-       CASE WHEN $4::text IS NULL THEN NULL ELSE pgp_sym_encrypt($4, $9) END,
-       CASE WHEN $4::text IS NULL THEN NULL ELSE encode(hmac($4, $9, 'sha256'), 'hex') END,
-       CASE WHEN $5::text IS NULL THEN NULL ELSE pgp_sym_encrypt($5, $9) END,
-       $6,
-       CASE WHEN $7::text IS NULL THEN NULL ELSE pgp_sym_encrypt($7, $9) END,
-       $8, $10,
-       $11, $12,
-       CASE WHEN $13::text IS NULL THEN NULL ELSE pgp_sym_encrypt($13, $9) END,
-       $14
-     )
-     RETURNING id`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [
+      id,
       tipus,
       input.nom,
       juridica ? null : (input.cognoms ?? null),
-      input.nif ?? null,
-      input.email ?? null,
+      xifrarText(input.nif, contextCamp('nif_enc', id)),
+      hashCerca(input.nif),
+      xifrarText(input.email, contextCamp('email_enc', id)),
       input.telefon ?? null,
-      input.iban ?? null,
+      xifrarText(input.iban, contextCamp('iban_enc', id)),
       input.adreca ?? null,
-      key,
       input.notes ?? null,
       juridica,
       juridica ? (input.representantNom ?? null) : null,
-      juridica ? (input.representantNif ?? null) : null,
+      juridica ? xifrarText(input.representantNif, contextCamp('representant_nif_enc', id)) : null,
       juridica ? (input.representantCarrec ?? null) : null,
     ]
   );
 
-  const persona = await obtenirPersona(client, rows[0].id, tipus);
+  const persona = await obtenirPersona(client, id, tipus);
   if (!persona) {
     throw new Error("No s'ha pogut recuperar la persona acabada de crear.");
   }
@@ -166,24 +170,17 @@ export async function actualitzarPersona(
   tipus: TipusPersona,
   input: ActualitzarPersona
 ): Promise<Persona | null> {
-  const key = getEncryptionKey();
   const sets: string[] = [];
-  const values: unknown[] = [key];
+  const values: unknown[] = [];
 
   const push = (column: string, value: unknown): void => {
     values.push(value);
     sets.push(`${column} = $${values.length}`);
   };
-  const pushEncrypted = (column: string, hashColumn: string | null, value: string | null | undefined): void => {
+  const pushEncrypted = (column: CampXifrat, hashColumn: string | null, value: string | null | undefined): void => {
     if (value === undefined) return;
-    values.push(value);
-    const idx = values.length;
-    sets.push(`${column} = CASE WHEN $${idx}::text IS NULL THEN NULL ELSE pgp_sym_encrypt($${idx}, $1) END`);
-    if (hashColumn) {
-      sets.push(
-        `${hashColumn} = CASE WHEN $${idx}::text IS NULL THEN NULL ELSE encode(hmac($${idx}, $1, 'sha256'), 'hex') END`
-      );
-    }
+    push(column, xifrarText(value, contextCamp(column, id)));
+    if (hashColumn) push(hashColumn, hashCerca(value));
   };
 
   // Canviar de física a jurídica (o al revés) buida els camps que deixen de tenir sentit.
@@ -217,10 +214,9 @@ export async function actualitzarPersona(
   }
 
   values.push(id, tipus);
-  // `$1::text` tipa la clau quan només s'actualitzen camps no xifrats i ningú més la usa.
   await client.query(
     `UPDATE persones SET ${sets.join(', ')}
-      WHERE id = $${values.length - 1} AND tipus = $${values.length} AND deleted_at IS NULL AND $1::text IS NOT NULL`,
+      WHERE id = $${values.length - 1} AND tipus = $${values.length} AND deleted_at IS NULL`,
     values
   );
   return obtenirPersona(client, id, tipus);

@@ -1,5 +1,7 @@
 import type { PoolClient } from 'pg';
+import { desxifrarText } from '../crypto/xifratge';
 import { RENDA_VIGENT } from './contractes';
+import { contextCamp } from './persones';
 import type { DashboardQuery, RecursExport } from '../validations/informes';
 
 export interface DashboardIndicadors {
@@ -96,12 +98,6 @@ export interface DadesExportacio {
 
 const EXPORT_ROW_LIMIT = 5000;
 
-function getEncryptionKey(): string {
-  const key = process.env.DB_ENCRYPTION_KEY;
-  if (!key) throw new Error('DB_ENCRYPTION_KEY no configurada.');
-  return key;
-}
-
 /** Dades planes per a `GET /api/informes/[recurs]/export` (docs/agents/AGENT_API.md §2).
  *  Cap resultat pot incloure dades d'un altre tenant (docs/requirements.md §4): ho
  *  garanteix el mateix `search_path` de tenant que la resta de queries, no cap filtre
@@ -122,14 +118,30 @@ export async function obtenirDadesExportacio(client: PoolClient, recurs: RecursE
     case 'propietaris':
     case 'inquilins': {
       const tipus = recurs === 'propietaris' ? 'propietari' : 'inquili';
-      const key = getEncryptionKey();
-      const { rows } = await client.query(
-        `SELECT nom, cognoms, pgp_sym_decrypt(nif_enc, $1) AS nif, telefon,
-                pgp_sym_decrypt(email_enc, $1) AS email, adreca
-           FROM persones WHERE tipus = $2 AND deleted_at IS NULL ORDER BY nom ASC LIMIT $3`,
-        [key, tipus, EXPORT_ROW_LIMIT]
+      const { rows } = await client.query<{
+        id: string;
+        nom: string;
+        cognoms: string | null;
+        nifEnc: Buffer | null;
+        telefon: string | null;
+        emailEnc: Buffer | null;
+        adreca: string | null;
+      }>(
+        `SELECT id, nom, cognoms, nif_enc AS "nifEnc", telefon, email_enc AS "emailEnc", adreca
+           FROM persones WHERE tipus = $1 AND deleted_at IS NULL ORDER BY nom ASC LIMIT $2`,
+        [tipus, EXPORT_ROW_LIMIT]
       );
-      return { headers: ['nom', 'cognoms', 'nif', 'telefon', 'email', 'adreca'], rows };
+      return {
+        headers: ['nom', 'cognoms', 'nif', 'telefon', 'email', 'adreca'],
+        rows: rows.map((fila) => ({
+          nom: fila.nom,
+          cognoms: fila.cognoms,
+          nif: desxifrarText(fila.nifEnc, contextCamp('nif_enc', fila.id)),
+          telefon: fila.telefon,
+          email: desxifrarText(fila.emailEnc, contextCamp('email_enc', fila.id)),
+          adreca: fila.adreca,
+        })),
+      };
     }
     case 'contractes': {
       const { rows } = await client.query(
