@@ -33,7 +33,7 @@ export function getAuthPool(): Pool {
  * els accepta, evitant qualsevol concatenació de strings a la sentència SQL.
  *
  * `extensions` és on viuen `pgcrypto` i `pg_trgm` (migració 012): sense aquest schema,
- * `pgp_sym_encrypt`/`pgp_sym_decrypt` de `src/lib/db/persones.ts` no es resolen.
+ * els operadors de cerca per similitud de `pg_trgm` no es resolen.
  */
 export async function withTenantContext<T>(
   payload: Pick<JwtPayload, 'tenant_id' | 'sub'>,

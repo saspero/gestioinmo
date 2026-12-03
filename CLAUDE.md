@@ -166,7 +166,7 @@ Cada agent llegeix els outputs de l'anterior abans de generar res. Mai modificar
 # .env.local (mai cometre)
 DATABASE_URL_DEV=postgresql://...
 JWT_SECRET=...
-DB_ENCRYPTION_KEY=...
+DATA_ENCRYPTION_KEY=...   # 32 bytes aleatoris en base64
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 RESEND_API_KEY=...   # opcional: sense, els correus van al registre del servidor
 EMAIL_FROM=...       # ex: Gestinmo <no-reply@domini.cat>, d'un domini verificat a Resend
@@ -176,7 +176,7 @@ DATABASE_URL_DEV=
 DATABASE_URL_STAGING=
 DATABASE_URL_PROD=
 JWT_SECRET=
-DB_ENCRYPTION_KEY=
+DATA_ENCRYPTION_KEY=
 NEXT_PUBLIC_APP_URL=
 VERCEL_ENV=
 RESEND_API_KEY=
@@ -184,8 +184,9 @@ EMAIL_FROM=
 ```
 
 `src/lib/db/pool.ts` tria la URL segons `VERCEL_ENV`: producció usa `DATABASE_URL_PROD` i
-preview usa `DATABASE_URL_STAGING`. Canviar `DB_ENCRYPTION_KEY` fa illegibles les dades
-xifrades existents.
+preview usa `DATABASE_URL_STAGING`. Les dades sensibles es xifren a l'aplicació amb
+`DATA_ENCRYPTION_KEY` (AES-256-GCM, docs/db-schema.md §7.1): la clau no s'envia mai a la base
+de dades. Canviar-la fa illegibles les dades xifrades existents.
 
 ---
 

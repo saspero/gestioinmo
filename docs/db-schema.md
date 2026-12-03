@@ -254,14 +254,14 @@ L'estat es sincronitza automàticament: `vacant → ocupat` en activar-se un con
 | tipus | ENUM `tipus_persona` | `propietari`, `inquili`, `empresa` |
 | nom | TEXT NOT NULL | |
 | cognoms / telefon / adreca / notes | TEXT | Sense xifrar |
-| nif_enc | BYTEA | NIF/CIF xifrat amb `pgcrypto` (`pgp_sym_encrypt`) — vegeu §7 |
+| nif_enc | BYTEA | NIF/CIF xifrat a l'aplicació (AES-256-GCM) — vegeu §7.1 |
 | nif_hash | TEXT | HMAC-SHA256 determinista del NIF, usat per cerca/unicitat (mai desxifrat) |
 | email_enc | BYTEA | Email de contacte xifrat |
 | iban_enc | BYTEA | IBAN xifrat |
 | estat_inquili | ENUM `estat_inquili` | `actiu`, `moros`, `inactiu`; `NOT NULL` només si `tipus = 'inquili'` |
 | persona_juridica | BOOLEAN | NOT NULL DEFAULT false (`017`). Si és jurídica, `nom` és la raó social, `nif` el CIF i `cognoms` és NULL |
 | representant_nom | TEXT | Només persones jurídiques |
-| representant_nif_enc | BYTEA | NIF del representant, xifrat amb pgcrypto; sense hash perquè no ha de ser únic |
+| representant_nif_enc | BYTEA | NIF del representant, xifrat; sense hash perquè no ha de ser únic |
 | representant_carrec | TEXT | Només persones jurídiques |
 | created_at / updated_at / deleted_at | TIMESTAMPTZ | |
 
@@ -444,7 +444,7 @@ comprova que existeix abans de crear el document (`src/lib/db/documents.ts`).
 | pujat_per | UUID FK → `public.tenant_users` | `ON DELETE SET NULL` |
 
 `document_parts` (`document_id`, `idx`, `dades_enc`) guarda el contingut en trossos de
-3 MB xifrats amb `pgp_sym_encrypt_bytea` i `DB_ENCRYPTION_KEY` (§7.1). Es parteix perquè
+3 MB xifrats a l'aplicació amb `DATA_ENCRYPTION_KEY` (§7.1). Es parteix perquè
 una funció de Vercel no accepta ni retorna més de 4,5 MB per petició: el client puja i
 baixa cada tros per separat (`/api/documents/{id}/parts/{idx}`). `ON DELETE CASCADE` des
 de `documents`. Només `documents` té trigger d'auditoria; els trossos no.
@@ -551,42 +551,35 @@ SELECT status, return_message, start_time FROM cron.job_run_details ORDER BY sta
 
 ## 7. Seguretat de base de dades
 
-### 7.1 Xifratge de camps sensibles (`pgcrypto`)
+### 7.1 Xifratge de camps sensibles (a l'aplicació, AES-256-GCM)
 
-`persones.nif`, `persones.iban` i `persones.email` es guarden xifrats
-(`nif_enc`/`iban_enc`/`email_enc`, tipus `BYTEA`) amb `pgp_sym_encrypt`/`pgp_sym_decrypt`
-de l'extensió `pgcrypto` (activada a `004_persones.sql`), usant una clau d'aplicació
-`DB_ENCRYPTION_KEY` que **no s'emmagatzema mai a la base de dades**: es passa com a
-paràmetre preparat a cada query des de `src/lib/db/persones.ts` (Agent API Engineer).
+`persones.nif`, `persones.email`, `persones.iban`, `persones.representant_nif` i el
+contingut dels documents (`document_parts.dades_enc`) es guarden xifrats en columnes
+`BYTEA`. Es xifren i desxifren **a l'aplicació** (`src/lib/crypto/xifratge.ts`), no a la
+base de dades: la connexió Vercel ↔ Supabase encara no accepta un intercanvi de claus
+postquàntic (comprovat el desembre de 2026: el pooler rebutja `X25519MLKEM768`), i si
+la clau o les dades en clar hi viatgessin, algú que enregistrés el trànsit les podria
+llegir quan hi hagi ordinadors quàntics prou grans. Fins al desembre de 2026 es feia amb
+`pgp_sym_encrypt` (pgcrypto, AES-128) i la clau viatjava a cada consulta; es va canviar
+quan encara no hi havia cap dada xifrada a producció, i amb una clau nova.
+
+- **Clau:** `DATA_ENCRYPTION_KEY`, 32 bytes aleatoris en base64. No s'emmagatzema mai a
+  la base de dades ni s'hi envia. Se'n deriven amb HKDF-SHA256 dues claus separades: una
+  per xifrar i una per a l'índex de cerca.
+- **Algorisme:** AES-256-GCM, el que recomana la NSA (CNSA 2.0) també davant d'ordinadors
+  quàntics. Format: `[versió 0x01][nonce 12 bytes][xifrat][etiqueta 16 bytes]`.
+- **Context autenticat:** cada valor porta com a dades autenticades la seva taula,
+  columna i fila (`persones.iban_enc:{id}`, `document_parts.dades_enc:{document}:{idx}`).
+  Un valor copiat a una altra fila, columna o posició no es pot desxifrar. Per això
+  l'`id` de les persones es genera a l'aplicació abans d'inserir-les.
+- **Cerca i unicitat:** el xifratge no és determinista, així que `nif` porta a més
+  `nif_hash`, un HMAC-SHA256 calculat a l'aplicació amb la clau de cerca. S'usa només
+  per a l'índex únic `persones_nif_hash_actiu_unique`; mai es desxifra.
+- **Canviar la clau** fa illegibles les dades existents: caldria un script que les
+  desxifri amb la vella i les torni a xifrar amb la nova (el byte de versió ho permet).
+
 `public.tenant_users.email` (login intern) queda **exclòs** deliberadament: ha de
 romandre consultable per igualtat per a l'autenticació.
-
-Com que `pgp_sym_encrypt` incorpora sal/IV aleatori, el mateix valor xifrat dues
-vegades produeix sortides diferents — el text xifrat no es pot indexar ni comparar per
-igualtat. Per això `nif` (l'únic dels tres amb restricció d'unicitat) porta a més
-`nif_hash`: un HMAC-SHA256 determinista (mateixa clau) usat exclusivament per a cerca i
-unicitat, mai desxifrat ni exposat.
-
-```sql
--- escriptura (paràmetres preparats; $6 = DB_ENCRYPTION_KEY)
-INSERT INTO persones (nif_enc, nif_hash, iban_enc, email_enc, ...)
-VALUES (
-  pgp_sym_encrypt($1, $6),
-  encode(hmac($1, $6, 'sha256'), 'hex'),
-  pgp_sym_encrypt($2, $6),
-  pgp_sym_encrypt($3, $6),
-  ...
-);
-
--- lectura (només quan el mòdul consultant té permís sobre la dada, vegeu §7.8)
-SELECT pgp_sym_decrypt(nif_enc, $1) AS nif,
-       pgp_sym_decrypt(iban_enc, $1) AS iban,
-       pgp_sym_decrypt(email_enc, $1) AS email
-  FROM persones WHERE id = $2;
-
--- cerca/unicitat (mai per igualtat directa sobre el text xifrat)
-SELECT * FROM persones WHERE nif_hash = encode(hmac($1, $2, 'sha256'), 'hex');
-```
 
 ### 7.2 Pool de connexions (driver `pg`)
 
@@ -698,7 +691,7 @@ adequats:
 | `iban_enc` (desxifrat) | `persones` | Dada bancària; només per a qui té permís explícit sobre Propietaris/Pagaments |
 | `nif_enc`/`nif_hash` (desxifrat) | `persones` | Dada personal identificativa (RGPD) |
 | `JWT_SECRET` | variable d'entorn | Compromet tota l'autenticació del tenant |
-| `DB_ENCRYPTION_KEY` | variable d'entorn | Compromet el xifratge de totes les agències |
+| `DATA_ENCRYPTION_KEY` | variable d'entorn | Compromet el xifratge de totes les agències |
 | `DATABASE_URL_DEV`/`_STAGING`/`_PROD` | variable d'entorn | Credencials de connexió a BD |
 
 Ho apliquen l'API Engineer (mai serialitzar aquests camps a la resposta), l'Auth
@@ -745,7 +738,7 @@ d'usar-lo amb `format()`/concatenació segura, per evitar injecció d'identifica
 - [x] El constraint d'unicitat de contracte actiu per unitat existeix (`contractes_unitat_actiu_idx`)
 - [x] Totes les migracions són idempotents (`IF NOT EXISTS`, `DO $$ ... EXCEPTION WHEN duplicate_object`, `CREATE OR REPLACE TRIGGER/FUNCTION`)
 - [x] `docs/db-schema.md` reflecteix l'esquema final generat
-- [x] `nif`, `iban` i `email` de `persones` estan xifrats amb `pgcrypto`, amb `nif_hash` com a hash determinista per a cerca/unicitat
+- [x] `nif`, `iban`, `email` i `representant_nif` de `persones` i els documents estan xifrats a l'aplicació amb AES-256-GCM, amb `nif_hash` com a hash determinista per a cerca/unicitat
 - [x] El pool de connexions `pg`, les variables `DATABASE_URL_*` per entorn, la política de backups/PITR i el procediment de rotació de credencials estan documentats (§7)
 - [x] `pgaudit` s'intenta activar a `010_rls.sql` (amb fallback documentat si l'entorn ho restringeix) i la seva configuració (`pgaudit.log`) queda documentada com a pas manual
 - [x] La llista negra de camps sensibles (§7.8) està documentada i assignada als agents responsables de complir-la

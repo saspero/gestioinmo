@@ -1,11 +1,11 @@
 // Documents adjunts (db/migrations/019_documents.sql). El contingut es guarda partit en
-// trossos de `MIDA_PART_DOCUMENT` i xifrat amb `pgp_sym_encrypt_bytea`, amb la mateixa
-// clau i el mateix criteri que els camps sensibles de `persones.ts`: la clau sempre va
-// com a paràmetre preparat.
+// trossos de `MIDA_PART_DOCUMENT`, xifrats a l'aplicació amb AES-256-GCM
+// (`src/lib/crypto/xifratge.ts`) abans d'enviar-los a la base de dades. Cada tros queda
+// lligat al seu document i a la seva posició.
 
 import type { PoolClient } from 'pg';
 import { BusinessRuleError } from './business-error';
-import { getEncryptionKey } from './persones';
+import { desxifrar, xifrar } from '../crypto/xifratge';
 import { nombrePartsDocument, type CrearDocument, type EntitatDocument } from '../validations/documents';
 
 export interface Document {
@@ -39,6 +39,10 @@ const EXISTEIX_ENTITAT: Record<EntitatDocument, string> = {
   contracte: 'SELECT 1 FROM contractes WHERE id = $1 AND deleted_at IS NULL',
   incidencia: 'SELECT 1 FROM incidencies WHERE id = $1 AND deleted_at IS NULL',
 };
+
+function contextPart(documentId: string, idx: number): string {
+  return `document_parts.dades_enc:${documentId}:${idx}`;
+}
 
 export async function entitatExisteix(client: PoolClient, entitat: EntitatDocument, id: string): Promise<boolean> {
   const { rowCount } = await client.query(EXISTEIX_ENTITAT[entitat], [id]);
@@ -94,9 +98,9 @@ export async function crearDocument(client: PoolClient, input: CrearDocument, us
 export async function desarPartDocument(client: PoolClient, id: string, idx: number, dades: Buffer): Promise<void> {
   await client.query(
     `INSERT INTO document_parts (document_id, idx, dades_enc)
-     VALUES ($1, $2, pgp_sym_encrypt_bytea($3, $4))
+     VALUES ($1, $2, $3)
      ON CONFLICT (document_id, idx) DO UPDATE SET dades_enc = EXCLUDED.dades_enc`,
-    [id, idx, dades, getEncryptionKey()]
+    [id, idx, xifrar(dades, contextPart(id, idx))]
   );
 }
 
@@ -118,12 +122,11 @@ export async function completarDocument(client: PoolClient, id: string): Promise
 }
 
 export async function llegirPartDocument(client: PoolClient, id: string, idx: number): Promise<Buffer | null> {
-  const { rows } = await client.query<{ dades: Buffer }>(
-    `SELECT pgp_sym_decrypt_bytea(dades_enc, $3) AS dades
-       FROM document_parts WHERE document_id = $1 AND idx = $2`,
-    [id, idx, getEncryptionKey()]
+  const { rows } = await client.query<{ dadesEnc: Buffer }>(
+    'SELECT dades_enc AS "dadesEnc" FROM document_parts WHERE document_id = $1 AND idx = $2',
+    [id, idx]
   );
-  return rows[0]?.dades ?? null;
+  return rows[0] ? desxifrar(rows[0].dadesEnc, contextPart(id, idx)) : null;
 }
 
 export async function esborrarDocument(client: PoolClient, id: string): Promise<boolean> {

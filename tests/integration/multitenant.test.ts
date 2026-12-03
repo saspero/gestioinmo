@@ -125,6 +125,38 @@ describe.skipIf(!adminUrl)('multitenancy amb PostgreSQL real', () => {
     expect(buidada).toMatchObject({ telefon: null, iban: null, nif: '12345678Z' });
   });
 
+  it('a la base de dades només hi arriben valors ja xifrats a l’aplicació', async () => {
+    const persona = await comB((c) =>
+      crearPersona(c, 'inquili', { nom: 'Xifrada', nif: '11111111H', email: 'x@exemple.cat', iban: 'ES7621000418' })
+    );
+    const { rows } = await comB((c) =>
+      c.query<{ nif_enc: Buffer; nif_hash: string; email_enc: Buffer; iban_enc: Buffer }>(
+        'SELECT nif_enc, nif_hash, email_enc, iban_enc FROM persones WHERE id = $1',
+        [persona.id]
+      )
+    );
+    const fila = rows[0];
+    for (const [valor, clar] of [
+      [fila.nif_enc, '11111111H'],
+      [fila.email_enc, 'x@exemple.cat'],
+      [fila.iban_enc, 'ES7621000418'],
+    ] as const) {
+      expect(valor[0]).toBe(1);
+      expect(valor.includes(Buffer.from(clar))).toBe(false);
+    }
+    expect(fila.nif_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(fila.nif_hash).not.toContain('11111111H');
+
+    // El hash de cerca continua garantint que el NIF és únic.
+    await expect(comB((c) => crearPersona(c, 'inquili', { nom: 'Repetida', nif: '11111111H' }))).rejects.toThrow();
+
+    // Un valor xifrat copiat a una altra persona no es pot llegir.
+    const altra = await comB((c) => crearPersona(c, 'inquili', { nom: 'Altra' }));
+    await comB((c) => c.query('UPDATE persones SET iban_enc = $1 WHERE id = $2', [fila.iban_enc, altra.id]));
+    await expect(comB((c) => obtenirPersona(c, altra.id, 'inquili'))).rejects.toThrow(/No s'ha pogut desxifrar/);
+    await comB((c) => c.query('UPDATE persones SET iban_enc = NULL WHERE id = $1', [altra.id]));
+  });
+
   it('desa persones jurídiques amb representant i en neteja els camps en canviar de tipus', async () => {
     const empresa = await comA((c) =>
       crearPersona(c, 'inquili', {
@@ -553,6 +585,17 @@ describe.skipIf(!adminUrl)('multitenancy amb PostgreSQL real', () => {
       ])
     );
     expect(rows[0].dades_enc.includes(tros(0).subarray(0, 64))).toBe(false);
+    expect(rows[0].dades_enc[0]).toBe(1);
+
+    // Cada tros va lligat a la seva posició: canviar-los d'ordre es detecta.
+    await comA((c) =>
+      c.query('UPDATE document_parts SET dades_enc = $1 WHERE document_id = $2 AND idx = 1', [
+        rows[0].dades_enc,
+        document.id,
+      ])
+    );
+    await expect(comA((c) => llegirPartDocument(c, document.id, 1))).rejects.toThrow(/No s'ha pogut desxifrar/);
+    await comA((c) => desarPartDocument(c, document.id, 1, tros(1)));
 
     // L'altre tenant no el veu.
     expect(await comB((c) => llistarDocuments(c, 'propietat', propietat.id))).toHaveLength(0);
