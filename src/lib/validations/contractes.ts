@@ -118,6 +118,7 @@ export type ResoldreContracte = z.infer<typeof resoldreContracteSchema>;
 export const llistarContractesQuerySchema = paginationQuerySchema.extend({
   estat: estatContracteEnum.optional(),
   unitatId: uuidSchema.optional(),
+  inquiliId: uuidSchema.optional(),
   tipusUs: tipusUsContracteEnum.optional(),
 });
 export type LlistarContractesQuery = z.infer<typeof llistarContractesQuerySchema>;
