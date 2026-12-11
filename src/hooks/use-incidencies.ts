@@ -21,6 +21,8 @@ export interface Incidencia {
   costEstimat: string | null;
   costFinal: string | null;
   resoltaEl: string | null;
+  /** L'ha obert l'inquilí des del portal. */
+  origenPortal: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -28,8 +30,12 @@ export interface Incidencia {
 export interface Comentari {
   id: string;
   incidenciaId: string;
-  autorId: string;
+  autorPersonaId: string | null;
+  autorUsuariId: string | null;
+  autor: string | null;
   text: string;
+  /** L'inquilí el veu al portal; si no, és una nota interna. */
+  visibleLlogater: boolean;
   createdAt: string;
 }
 
@@ -67,6 +73,7 @@ export interface ResoldreIncidenciaInput {
 
 export interface CrearComentariInput {
   text: string;
+  visibleLlogater?: boolean;
 }
 
 export const incidenciesKeys = {

@@ -5,6 +5,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   test: {
+    // Les proves d'integració xifren contrasenyes amb bcrypt de debò: en paral·lel són lentes.
+    testTimeout: 30_000,
     environment: 'jsdom',
     globals: true,
     include: ['tests/**/*.test.{ts,tsx}'],

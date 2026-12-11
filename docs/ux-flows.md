@@ -46,7 +46,7 @@ Coincident amb l'estructura d'`docs/architecture.md` §2 (`src/app/(dashboard)/*
 | Dashboard | `/dashboard` | — (és el propi dashboard) | — | — | Pantalla d'inici |
 | Informes | `/informes` | `/informes` (llista dels 8 informes) | `/informes/[informe]` | — | PDF i CSV de cada informe |
 | Configuració (Auth & Multitenancy, 3.1) | `/configuracio` | — | — | — | Dades del tenant, usuaris interns |
-| Portal del llogater [fase final] | `(portal)` | — | — | — | Vegeu §3.9 |
+| Portal del llogater | `/portal` | — | `/portal/incidencies/[id]` | `/portal/incidencies/nova` | `/portal/rebuts`, `/portal/incidencies`, `/portal/documents`, `/portal/compte`; vegeu §3.9 |
 
 ---
 
@@ -209,8 +209,8 @@ Components.
 badge de mora → `/pagaments` filtrat per aquest inquilí i estat vençut/mora.
 
 **Permisos visibles**: creació/edició/baixa només `admin`/`gestor`; `comptable` només
-lectura. El **llogater** (portal, fase final) només veu i edita les seves pròpies dades
-de contacte — vegeu §3.9.
+lectura. L'accés al portal (convidar, tornar a convidar, revocar) es gestiona des del detall:
+vegeu §3.9.
 
 ---
 
@@ -342,7 +342,7 @@ n'hi ha, contracte (`/contractes/[id]`) associats.
 **Permisos visibles**: creació, assignació i gestió d'estat per `admin`/`gestor`.
 `comptable` només veu el cost si n'hi ha, en només lectura (per repercutir-lo a la
 liquidació del propietari), sense la resta de la fitxa operativa desplegada per
-defecte. El **llogater** (portal, fase final) pot crear i fer seguiment només de les
+defecte. El **llogater** (portal) pot crear i fer seguiment només de les
 incidències que ell mateix ha reportat — vegeu §3.9.
 
 ---
@@ -388,28 +388,34 @@ si `docs/requirements.md` §2.2 no li'n dona accés). El **llogater** no hi té 
 
 ---
 
-### 3.9 Portal del llogater [fase final]
+### 3.9 Portal del llogater
 
-Descrit a nivell de flux per completesa, encara que la implementació és una fase
-posterior (`docs/requirements.md` §3.9, `docs/architecture.md` §9).
+**Punt d'entrada**: `/portal/login`, separat del `(dashboard)` intern; accés només per
+invitació prèvia de l'agència. Pensat primer per al mòbil: menú horitzontal a dalt.
 
-**Punt d'entrada**: `(portal)/login`, domini/ruta separada del `(dashboard)` intern;
-accés només per invitació prèvia del gestor.
+**Des de l'agència** (detall de l'inquilí › "Accés al portal"): estat (sense accés, convidat,
+actiu, revocat), "Convidar al portal" / "Tornar a convidar" i "Revocar l'accés". Si el correu
+no es pot enviar, es mostra l'enllaç per copiar. Si l'email de la fitxa canvia, s'avisa que
+continua entrant amb l'antic fins que se'l torni a convidar. A cada document hi ha una casella
+per compartir-lo, i les incidències obertes des del portal porten l'etiqueta "Portal" i dos
+botons: "Respondre a l'inquilí" i "Desar com a nota interna".
 
 **Flux principal**:
-1. Login amb credencials pròpies (no comparteix usuari amb `tenant_users`).
-2. Pantalla d'inici: contracte(s) actiu(s) i el seu estat de rebuts.
-3. "Els meus rebuts": històric amb estat, sense accions d'edició.
-4. "Les meves incidències": llistat de les creades pel propi llogater + "Nova
-   incidència" (unitat preseleccionada, sense poder triar-ne una altra).
-5. Descàrrega de PDF de contracte i rebuts.
+1. Obre l'enllaç de la invitació (`/portal/activar`), tria la contrasenya i entra. Després,
+   login amb credencials pròpies; `/portal/recuperar` si l'oblida.
+2. Pantalla d'inici: els seus contractes i els rebuts per pagar (o els últims, si va al dia).
+3. "Els meus rebuts": històric amb estat (Pendent, En tràmit, Pagat, Vençut) i PDF.
+4. "Les meves incidències": les que ha obert ell + "Nova incidència" (només tria immoble si té
+   més d'un contracte actiu), amb fotos. Al detall, conversa amb l'agència.
+5. "Documents": els que l'agència ha compartit.
+6. "El meu compte": canvi de contrasenya.
 
 **Estats de pantalla**: anàlogues als patrons de §1, amb l'"Estat buit" adaptat
 ("Encara no tens cap incidència oberta").
 
-**Missatges d'error**: "El teu accés ha estat revocat perquè el contracte ha finalitzat.
-Pots continuar consultant el teu històric." (accés de només lectura un cop revocat,
-segons la restricció de `docs/requirements.md` §3.9).
+**Sense cap contracte actiu**: "Ara mateix no tens cap contracte actiu. Pots continuar
+consultant el teu històric, però no obrir incidències ni escriure-hi." (restricció de
+`docs/requirements.md` §3.9).
 
 **Navegació**: autocontinguda; sense enllaços cap al `(dashboard)` intern.
 

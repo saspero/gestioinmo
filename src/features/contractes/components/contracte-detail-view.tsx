@@ -118,7 +118,7 @@ export function ContracteDetailView({ id, canWrite }: ContracteDetailViewProps) 
 
       <ConceptesSection contracteId={id} canWrite={canWrite} dataInici={contracte.dataInici} />
       <GarantiesSection contracteId={id} canWrite={canWrite} />
-      <DocumentsSection entitat="contracte" entitatId={id} canWrite={canWrite} />
+      <DocumentsSection entitat="contracte" entitatId={id} canWrite={canWrite} compartible />
 
       {canWrite && (
         <div className="flex flex-wrap gap-2">

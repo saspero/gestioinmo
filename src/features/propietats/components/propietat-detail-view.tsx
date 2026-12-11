@@ -91,7 +91,7 @@ export function PropietatDetailView({ id, canWrite }: PropietatDetailViewProps) 
 
       <TitularsSection propietatId={id} canWrite={canWrite} />
       <UnitatsSection propietatId={id} canWrite={canWrite} unica={teUnitatUnica(propietat.tipus)} />
-      <DocumentsSection entitat="propietat" entitatId={id} canWrite={canWrite} />
+      <DocumentsSection entitat="propietat" entitatId={id} canWrite={canWrite} compartible />
     </div>
   );
 }

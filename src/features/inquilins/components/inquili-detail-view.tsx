@@ -17,6 +17,7 @@ import type { ColumnDef } from '@/components/shared/data-table/types';
 import type { Contracte } from '@/hooks/use-contractes';
 import { descripcioRepresentant } from '@/features/persones/components/dades-identificacio';
 import { InquiliForm } from './inquili-form';
+import { AccesPortalSection } from './acces-portal-section';
 import { DocumentsSection } from '@/features/documents/components/documents-section';
 
 interface InquiliDetailViewProps {
@@ -121,7 +122,9 @@ export function InquiliDetailView({ id, canWrite }: InquiliDetailViewProps) {
         )}
       </div>
 
-      <DocumentsSection entitat="persona" entitatId={id} canWrite={canWrite} />
+      <AccesPortalSection inquiliId={id} email={inquili.email} canWrite={canWrite} />
+
+      <DocumentsSection entitat="persona" entitatId={id} canWrite={canWrite} compartible />
 
       {canWrite && (
         <div className="flex gap-2">

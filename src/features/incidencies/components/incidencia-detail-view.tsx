@@ -13,6 +13,7 @@ import {
 import { ApiFetchError } from '@/hooks/api-client';
 import { LoadingSkeleton, ErrorState, StatusBadge, FormField, EmptyState } from '@/components/shared';
 import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
@@ -66,6 +67,9 @@ export function IncidenciaDetailView({ id, canWrite, canReadCost }: IncidenciaDe
           <Field label="Títol" value={incidencia.titol} className="sm:col-span-2 lg:col-span-3" />
           <Field label="Prioritat" value={<StatusBadge type="prioritat" value={incidencia.prioritat} />} />
           <Field label="Estat" value={<StatusBadge type="incidencia" value={incidencia.estat} />} />
+          {incidencia.origenPortal && (
+            <Field label="Origen" value="Oberta per l'inquilí des del portal" />
+          )}
           <Field label="Assignat a" value={incidencia.assignatA ?? '—'} />
           {canReadCost && <Field label="Cost estimat" value={incidencia.costEstimat ? `${incidencia.costEstimat} €` : '—'} />}
           {canReadCost && <Field label="Cost final" value={incidencia.costFinal ? `${incidencia.costFinal} €` : '—'} />}
@@ -106,8 +110,8 @@ export function IncidenciaDetailView({ id, canWrite, canReadCost }: IncidenciaDe
         </div>
       )}
 
-      <ComentarisSection incidenciaId={id} />
-      <DocumentsSection entitat="incidencia" entitatId={id} canWrite={canWrite} />
+      <ComentarisSection incidenciaId={id} origenPortal={incidencia.origenPortal} canWrite={canWrite} />
+      <DocumentsSection entitat="incidencia" entitatId={id} canWrite={canWrite} compartible={incidencia.origenPortal} />
 
       <ResoldreDialog incidenciaId={id} open={resoldreOpen} onOpenChange={setResoldreOpen} />
     </div>
@@ -123,21 +127,27 @@ function Field({ label, value, className }: { label: string; value: React.ReactN
   );
 }
 
-function ComentarisSection({ incidenciaId }: { incidenciaId: string }) {
+interface ComentarisSectionProps {
+  incidenciaId: string;
+  /** Oberta per l'inquilí: es pot triar entre respondre-li i deixar una nota interna. */
+  origenPortal: boolean;
+  canWrite: boolean;
+}
+
+function ComentarisSection({ incidenciaId, origenPortal, canWrite }: ComentarisSectionProps) {
   const { data: comentaris, isLoading, isError, refetch } = useComentarisIncidencia(incidenciaId);
   const createComentari = useCreateComentariIncidencia(incidenciaId);
   const [text, setText] = React.useState('');
   const [error, setError] = React.useState<string | undefined>(undefined);
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function enviar(visibleLlogater: boolean) {
     if (!text.trim()) {
       setError('Escriu un comentari abans d’enviar-lo.');
       return;
     }
     setError(undefined);
     try {
-      await createComentari.mutateAsync({ text: text.trim() });
+      await createComentari.mutateAsync({ text: text.trim(), visibleLlogater });
       setText('');
     } catch (err) {
       setError(err instanceof ApiFetchError ? err.message : "S'ha produït un error inesperat.");
@@ -158,29 +168,64 @@ function ComentarisSection({ incidenciaId }: { incidenciaId: string }) {
         <ul className="flex flex-col gap-3">
           {(comentaris ?? []).map((comentari) => (
             <li key={comentari.id} className="rounded-lg border border-border p-3 text-sm">
-              <p className="text-foreground">{comentari.text}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{comentari.createdAt}</p>
+              <p className="whitespace-pre-wrap break-words text-foreground">{comentari.text}</p>
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                {comentari.autor && <span>{comentari.autor}</span>}
+                <span>
+                  {new Date(comentari.createdAt).toLocaleString('ca-ES', { dateStyle: 'short', timeStyle: 'short' })}
+                </span>
+                {origenPortal && (
+                  <Badge variant={comentari.visibleLlogater ? 'secondary' : 'outline'}>
+                    {comentari.autorPersonaId ? 'Inquilí' : comentari.visibleLlogater ? "Enviat a l'inquilí" : 'Nota interna'}
+                  </Badge>
+                )}
+              </p>
             </li>
           ))}
         </ul>
       )}
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-2" noValidate>
-        {error && (
-          <p role="alert" className="text-sm font-medium text-destructive">
-            {error}
-          </p>
-        )}
-        <Textarea
-          placeholder="Afegeix un comentari…"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          aria-label="Nou comentari"
-        />
-        <Button type="submit" size="sm" className="self-start" loading={createComentari.isPending}>
-          Comentar
-        </Button>
-      </form>
+      {canWrite && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void enviar(origenPortal);
+          }}
+          className="flex flex-col gap-2"
+          noValidate
+        >
+          {error && (
+            <p role="alert" className="text-sm font-medium text-destructive">
+              {error}
+            </p>
+          )}
+          <Textarea
+            placeholder="Afegeix un comentari…"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            aria-label="Nou comentari"
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm" loading={createComentari.isPending}>
+              {origenPortal ? "Respondre a l'inquilí" : 'Comentar'}
+            </Button>
+            {origenPortal && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={createComentari.isPending}
+                onClick={() => enviar(false)}
+              >
+                Desar com a nota interna
+              </Button>
+            )}
+          </div>
+          {origenPortal && (
+            <p className="text-xs text-muted-foreground">L&apos;inquilí no veu mai les notes internes.</p>
+          )}
+        </form>
+      )}
     </div>
   );
 }

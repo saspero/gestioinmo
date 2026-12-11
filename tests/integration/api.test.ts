@@ -147,7 +147,9 @@ describe.skipIf(!adminUrl)('API amb PostgreSQL real', () => {
   });
 
   it('la taula de proves cobreix tots els endpoints que existeixen', async () => {
-    expect(ENDPOINTS.map(nomEndpoint).sort()).toEqual(await endpointsExistents());
+    // Els del portal del llogater tenen una altra sessió: es proven a `portal.test.ts`.
+    const existents = (await endpointsExistents()).filter((x) => !x.includes(' /portal/'));
+    expect(ENDPOINTS.map(nomEndpoint).sort()).toEqual(existents);
   });
 
   describe('sessió', () => {

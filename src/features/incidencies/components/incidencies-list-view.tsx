@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useListIncidencies, type Incidencia, type IncidenciesFilters } from '@/hooks/use-incidencies';
 import { DataTable, ErrorState, StatusBadge } from '@/components/shared';
 import type { ColumnDef, SortState } from '@/components/shared/data-table/types';
+import { Badge } from '@/components/ui/badge';
 import { Select } from '@/components/ui/select';
 import { ESTAT_INCIDENCIA_OPTIONS, PRIORITAT_OPTIONS } from '@/features/incidencies/types';
 
@@ -34,7 +35,17 @@ export function IncidenciesListView({ estatInicial }: IncidenciesListViewProps) 
   const { data, isLoading, isError, refetch } = useListIncidencies(filters);
 
   const columns: ColumnDef<Incidencia>[] = [
-    { id: 'titol', header: 'Títol', cell: (row) => row.titol, sortable: true },
+    {
+      id: 'titol',
+      header: 'Títol',
+      cell: (row) => (
+        <span className="inline-flex flex-wrap items-center gap-2">
+          {row.titol}
+          {row.origenPortal && <Badge variant="secondary">Portal</Badge>}
+        </span>
+      ),
+      sortable: true,
+    },
     { id: 'prioritat', header: 'Prioritat', cell: (row) => <StatusBadge type="prioritat" value={row.prioritat} /> },
     { id: 'estat', header: 'Estat', cell: (row) => <StatusBadge type="incidencia" value={row.estat} /> },
   ];

@@ -18,8 +18,12 @@ function SubmitButton() {
   );
 }
 
-export function CanviContrasenyaForm() {
-  const [state, action] = useActionState<CanviContrasenyaState, FormData>(canviarContrasenyaAction, {});
+interface CanviContrasenyaFormProps {
+  action?: (prev: CanviContrasenyaState, formData: FormData) => Promise<CanviContrasenyaState>;
+}
+
+export function CanviContrasenyaForm({ action: accio = canviarContrasenyaAction }: CanviContrasenyaFormProps) {
+  const [state, action] = useActionState<CanviContrasenyaState, FormData>(accio, {});
 
   return (
     <form action={action} className="flex max-w-md flex-col gap-4" noValidate>

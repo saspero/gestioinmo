@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import {
   descarregarDocument,
+  useCompartirDocument,
   useEsborrarDocument,
   useListDocuments,
   usePujarDocument,
@@ -13,6 +14,7 @@ import { ApiFetchError } from '@/hooks/api-client';
 import { ConfirmDialog, DataTable, EmptyState, LoadingSkeleton } from '@/components/shared';
 import type { ColumnDef } from '@/components/shared/data-table/types';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/components/ui/use-toast';
 import { TIPUS_DOCUMENT_PERMESOS, type EntitatDocument } from '@/lib/validations/documents';
 
@@ -33,13 +35,16 @@ interface DocumentsSectionProps {
   entitat: EntitatDocument;
   entitatId: string;
   canWrite: boolean;
+  /** Mostra la columna per compartir cada document amb l'inquilí al portal. */
+  compartible?: boolean;
 }
 
 /** Documents adjunts d'una fitxa: llistat, pujada (fins a 10 MB), descàrrega i esborrat. */
-export function DocumentsSection({ entitat, entitatId, canWrite }: DocumentsSectionProps) {
+export function DocumentsSection({ entitat, entitatId, canWrite, compartible = false }: DocumentsSectionProps) {
   const { data: documents, isLoading } = useListDocuments(entitat, entitatId);
   const pujar = usePujarDocument(entitat, entitatId);
   const esborrar = useEsborrarDocument(entitat, entitatId);
+  const compartir = useCompartirDocument(entitat, entitatId);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [descarregant, setDescarregant] = React.useState<string | undefined>(undefined);
   const [perEsborrar, setPerEsborrar] = React.useState<Document | undefined>(undefined);
@@ -70,6 +75,18 @@ export function DocumentsSection({ entitat, entitatId, canWrite }: DocumentsSect
     }
   }
 
+  async function handleCompartir(document: Document, visibleLlogater: boolean) {
+    try {
+      await compartir.mutateAsync({ id: document.id, visibleLlogater });
+      toast({
+        title: visibleLlogater ? "L'inquilí ja el pot veure al portal" : "L'inquilí ja no el veu al portal",
+        description: document.nom,
+      });
+    } catch (err) {
+      toast({ title: "No s'ha pogut canviar", description: missatgeError(err), variant: 'destructive' });
+    }
+  }
+
   async function handleEsborrar() {
     if (!perEsborrar) return;
     try {
@@ -86,6 +103,26 @@ export function DocumentsSection({ entitat, entitatId, canWrite }: DocumentsSect
     { id: 'mida', header: 'Mida', cell: (row) => formatMida(row.mida) },
     { id: 'data', header: 'Pujat el', cell: (row) => formatData(row.createdAt) },
     { id: 'pujatPer', header: 'Per', cell: (row) => row.pujatPer ?? '—' },
+    ...(compartible
+      ? [
+          {
+            id: 'portal',
+            // Un document d'una propietat el veuen tots els inquilins que hi tenen un contracte actiu.
+            header: entitat === 'propietat' ? 'Els inquilins el veuen' : "L'inquilí el veu",
+            cell: (row: Document) =>
+              row.pujatPerInquili ? (
+                "Sí, l'ha enviat"
+              ) : (
+                <Checkbox
+                  checked={row.visibleLlogater}
+                  disabled={!canWrite || compartir.isPending}
+                  aria-label={`Compartir ${row.nom} amb l'inquilí`}
+                  onChange={(event) => handleCompartir(row, event.target.checked)}
+                />
+              ),
+          },
+        ]
+      : []),
     {
       id: 'accions',
       header: '',

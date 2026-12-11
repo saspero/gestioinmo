@@ -13,12 +13,17 @@
 // sensibles fetes des de Server Actions/route handlers, no des del middleware d'Edge.
 
 import { NextResponse, type NextRequest } from 'next/server';
-import { verifyToken } from './lib/auth/jwt';
+import { verifyPortalToken, verifyToken } from './lib/auth/jwt';
 
 /** Ha de coincidir amb `AUTH_COOKIE_NAME` de `src/lib/auth/session.ts`. */
 const AUTH_COOKIE_NAME = 'gestinmo_session';
 
+/** Ha de coincidir amb `PORTAL_COOKIE_NAME` de `src/lib/auth/portal.ts`. */
+const PORTAL_COOKIE_NAME = 'gestinmo_portal';
+
 const LOGIN_PATH = '/login';
+const PORTAL_LOGIN_PATH = '/portal/login';
+const PORTAL_RUTES_PUBLIQUES = [PORTAL_LOGIN_PATH, '/portal/recuperar', '/portal/activar'];
 const COMPTE_PATH = '/compte';
 
 /**
@@ -30,7 +35,24 @@ const COMPTE_PATH = '/compte';
 const TENANT_ID_HEADER = 'x-tenant-id';
 const USER_ID_HEADER = 'x-user-id';
 
+const noAutenticat = () =>
+  NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'No autenticat.' } }, { status: 401 });
+
+/** Portal del llogater: té cookie i login propis, i no val la sessió dels usuaris interns. */
+async function middlewarePortal(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  if (PORTAL_RUTES_PUBLIQUES.includes(pathname)) return NextResponse.next();
+
+  const token = request.cookies.get(PORTAL_COOKIE_NAME)?.value;
+  if (token && (await verifyPortalToken(token))) return NextResponse.next();
+  return pathname.startsWith('/api/')
+    ? noAutenticat()
+    : NextResponse.redirect(new URL(PORTAL_LOGIN_PATH, request.url));
+}
+
 export async function middleware(request: NextRequest) {
+  if (/^(\/api)?\/portal(\/|$)/.test(request.nextUrl.pathname)) return middlewarePortal(request);
+
   const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
   const payload = token ? await verifyToken(token) : null;
 
@@ -57,10 +79,7 @@ export async function middleware(request: NextRequest) {
 
   // Format d'error estàndard d'docs/architecture.md §5.1/§5.2 (401 = no autenticat).
   if (pathname.startsWith('/api/')) {
-    return NextResponse.json(
-      { error: { code: 'UNAUTHORIZED', message: 'No autenticat.' } },
-      { status: 401 }
-    );
+    return noAutenticat();
   }
 
   const loginUrl = new URL(LOGIN_PATH, request.url);

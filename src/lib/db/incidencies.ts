@@ -22,6 +22,8 @@ export interface Incidencia {
   costEstimat: string | null;
   costFinal: string | null;
   resoltaEl: string | null;
+  /** L'ha obert l'inquilí des del portal. */
+  origenPortal: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -30,6 +32,7 @@ const INCIDENCIA_COLUMNS = `
   id, unitat_id AS "unitatId", contracte_id AS "contracteId", reportador_id AS "reportadorId",
   titol, descripcio, prioritat, estat, assignat_a AS "assignatA",
   cost_estimat AS "costEstimat", cost_final AS "costFinal", resolta_el AS "resoltaEl",
+  origen_portal AS "origenPortal",
   created_at AS "createdAt", updated_at AS "updatedAt"
 `;
 
@@ -165,13 +168,20 @@ export interface Comentari {
   incidenciaId: string;
   autorPersonaId: string | null;
   autorUsuariId: string | null;
+  autor: string | null;
   text: string;
+  /** Si l'inquilí el pot llegir al portal; si no, és una nota interna. */
+  visibleLlogater: boolean;
   createdAt: string;
 }
 
 const COMENTARI_COLUMNS = `
   id, incidencia_id AS "incidenciaId", autor_persona_id AS "autorPersonaId",
-  autor_usuari_id AS "autorUsuariId", text, created_at AS "createdAt"
+  autor_usuari_id AS "autorUsuariId", text, visible_llogater AS "visibleLlogater", created_at AS "createdAt",
+  COALESCE(
+    (SELECT concat_ws(' ', pe.nom, pe.cognoms) FROM persones pe WHERE pe.id = autor_persona_id),
+    (SELECT concat_ws(' ', tu.nom, tu.cognoms) FROM public.tenant_users tu WHERE tu.id = autor_usuari_id)
+  ) AS autor
 `;
 
 export async function llistarComentaris(client: PoolClient, incidenciaId: string): Promise<Comentari[]> {
@@ -188,11 +198,12 @@ export async function crearComentari(
   autorUsuariId: string,
   input: CrearComentari
 ): Promise<Comentari> {
+  // Només es pot respondre a l'inquilí en una incidència que ha obert ell mateix.
   const { rows } = await client.query<Comentari>(
-    `INSERT INTO incidencia_comentaris (incidencia_id, autor_usuari_id, text)
-     VALUES ($1, $2, $3)
+    `INSERT INTO incidencia_comentaris (incidencia_id, autor_usuari_id, text, visible_llogater)
+     VALUES ($1, $2, $3, $4 AND (SELECT origen_portal FROM incidencies WHERE id = $1))
      RETURNING ${COMENTARI_COLUMNS}`,
-    [incidenciaId, autorUsuariId, input.text]
+    [incidenciaId, autorUsuariId, input.text, input.visibleLlogater]
   );
   return rows[0];
 }

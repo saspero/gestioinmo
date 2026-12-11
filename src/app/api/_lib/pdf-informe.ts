@@ -12,7 +12,7 @@ const MIDA = 8;
 const ALCADA_FILA = 14;
 
 /** Substitueix els caràcters que Helvetica (WinAnsi) no pot escriure. */
-function textPdf(text: string): string {
+export function textPdf(text: string): string {
   return text
     .replace(/[−‐‑]/g, '-')
     .replace(/[^\x20-\x7E\xA0-\xFF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/g, '?');

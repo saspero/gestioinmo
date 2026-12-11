@@ -35,6 +35,8 @@ export type ResoldreIncidencia = z.infer<typeof resoldreIncidenciaSchema>;
 
 export const crearComentariSchema = z.object({
   text: z.string().trim().min(1, 'El comentari no pot ser buit'),
+  /** Resposta a l'inquilí (la veu al portal) o nota interna. */
+  visibleLlogater: z.boolean().default(false),
 });
 export type CrearComentari = z.infer<typeof crearComentariSchema>;
 

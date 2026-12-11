@@ -26,7 +26,7 @@ Gestinmo és una webapp multitenant de gestió immobiliària adreçada a agènci
 | **Administrador** | Usuari amb accés total al tenant. Gestiona configuració, usuaris, permisos i totes les dades de l'agència. |
 | **Gestor** | Usuari operatiu del dia a dia: propietats, propietaris, inquilins, contractes, incidències. Sense accés a configuració del tenant ni gestió d'usuaris. |
 | **Comptable** | Accés restringit a l'àrea econòmica: pagaments, rebuts, morositat i informes. Consulta la resta de mòduls en només lectura quan calgui per contextualitzar un pagament. |
-| **Portal llogater** [fase final] | Usuari extern (inquilí) amb accés limitat a les seves pròpies dades: contracte, rebuts i incidències pròpies. |
+| **Portal llogater** | Usuari extern (inquilí) amb accés limitat a les seves pròpies dades: contracte, rebuts i incidències pròpies. |
 
 ### 2.2 Matriu de permisos
 
@@ -43,10 +43,10 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 | Despeses (de propietats, per a liquidacions) | T | T | T | - |
 | Incidències | T | T | L | T (crear i consultar les pròpies) |
 | Informes & Dashboard | T | L | T | - |
-| Portal del llogater (gestió de comptes d'accés) | T | L | - | - |
+| Portal del llogater (gestió de comptes d'accés) | T | T | L | - |
 
 **Notes:**
-- La matriu es fa complir a `src/lib/auth/rbac.ts`, que n'és una còpia literal (mòdul `config_tenant` per a la primera fila).
+- La matriu es fa complir a `src/lib/auth/rbac.ts`, que n'és una còpia literal (mòdul `config_tenant` per a la primera fila). Els comptes d'accés al portal es gestionen des de la fitxa de l'inquilí, amb el permís d'Inquilins. El Portal llogater no hi surt: té sessió i API pròpies (`src/lib/auth/portal.ts`).
 - El rol **Administrador** és l'únic que pot crear/desactivar usuaris interns i gestionar la configuració del tenant (JWT, dades fiscals de l'agència, etc.).
 - El rol **Comptable** pot veure el detall d'una incidència si aquesta té cost associat, però no pot editar-la.
 - El **Portal llogater** només veu i opera sobre les seves pròpies dades (contracte actiu i històric, rebuts propis, incidències que ell mateix ha creat). No té visibilitat sobre altres inquilins ni sobre dades econòmiques del propietari.
@@ -289,23 +289,26 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 
 ---
 
-### 3.9 Portal del llogater [fase final]
+### 3.9 Portal del llogater
 
 **Descripció breu:** espai extern d'autoservei perquè l'inquilí consulti el seu contracte, rebuts i gestioni les seves incidències, sense necessitat d'intervenció del gestor.
 
-**Entitats principals:** `AccesLlogater`, `Notificacio`
+**Entitats principals:** `AccesLlogater` (`public.portal_accessos`)
 
 **Funcionalitats:**
-- El gestor pot activar l'accés al portal per a un inquilí, generant una invitació per email.
+- El gestor pot activar l'accés al portal per a un inquilí, generant una invitació per email (vàlida 7 dies, d'un sol ús). L'inquilí tria la seva contrasenya. Si el correu no es pot enviar, el gestor rep l'enllaç per fer-l'hi arribar.
+- El gestor pot revocar l'accés i tornar a convidar l'inquilí.
 - El llogater pot iniciar sessió amb credencials pròpies (separades dels usuaris interns del tenant).
 - El llogater pot consultar el seu contracte actiu i l'històric de contractes propis.
 - El llogater pot consultar l'estat i historial dels seus rebuts.
-- El llogater pot crear i fer seguiment de les seves pròpies incidències.
-- El llogater pot descarregar còpia en PDF del seu contracte i dels seus rebuts.
-- El sistema pot notificar el llogater (email) davant de nous rebuts vençuts o respostes a incidències.
+- El llogater pot crear i fer seguiment de les seves pròpies incidències, amb comentaris i fins a 5 fotos o PDF cadascuna (màxim 10 incidències al dia).
+- El gestor pot respondre al llogater o deixar una nota interna, que el llogater no veu mai.
+- El gestor pot compartir documents amb el llogater: els del contracte, els de la seva fitxa, els d'una incidència seva i els de la propietat (aquests, amb tots els inquilins que hi tenen un contracte actiu). Cap document es comparteix sol.
+- El llogater pot descarregar els documents compartits (el contracte inclòs) i un PDF de cada rebut.
+- El sistema avisa el llogater (email) quan l'agència respon o resol una incidència seva.
 
 **Restriccions:**
-- L'accés del llogater es revoca automàticament en resoldre's o finalitzar-se el seu contracte (manté només lectura de l'històric, sense noves accions).
+- En resoldre's o finalitzar-se el seu contracte, si no en té cap altre d'actiu, el llogater manté només lectura de l'històric, sense noves accions. Els contractes en esborrany no els veu.
 - El llogater mai té visibilitat sobre dades d'altres inquilins, propietaris o informació econòmica interna de l'agència.
 - L'autenticació del portal és independent de la dels usuaris interns però comparteix el mateix mecanisme JWT amb un `rol` diferenciat.
 
@@ -385,12 +388,12 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 | 3.1 Auth & Multitenancy | ✅ Fet | — |
 | 3.2 Propietats | ✅ Fet. Camps per tipus de propietat; unitat única automàtica per a tot menys edificis | — |
 | 3.3 Propietaris | ✅ Fet. Persones físiques o jurídiques, copropietat amb percentatges | Historial de rendes per propietari fora de les liquidacions i els informes |
-| 3.4 Inquilins | ✅ Fet. Estat de mora automàtic | Edició de dades pel mateix llogater (portal) |
+| 3.4 Inquilins | ✅ Fet. Estat de mora automàtic | Edició de les dades de contacte pel mateix llogater (portal) |
 | 3.5 Contractes | ✅ Fet. Pactes, conceptes amb historial, garanties, avisos d'actualització i de no renovació | PDF del contracte; actualització de renda sense intervenció |
 | 3.6 Pagaments | ✅ Fet. Rebuts amb línies, cobrament, remeses, vençuts i mora cada nit, liquidacions als propietaris, despeses | Generació mensual automàtica (ara és un botó) |
 | 3.7 Incidències | ✅ Fet. Assignació, estats, comentaris, cost, documents | — |
 | 3.8 Informes & Dashboard | ✅ Fet. Dashboard i 8 informes en pantalla, PDF i CSV | Botó d'exportar a cada llistat |
-| 3.9 Portal del llogater | ⏳ Pendent (fase final) | Tot |
+| 3.9 Portal del llogater | ✅ Fet. Invitació, contracte, rebuts amb PDF, documents compartits, incidències amb fotos i comentaris | Pagament en línia; avís per correu de rebuts vençuts; edició de dades de contacte; PDF del contracte generat per l'aplicació |
 | §4 RGPD | ⏳ Pendent | Dret d'oblit (anonimització) |
 
 ---

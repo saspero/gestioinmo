@@ -56,6 +56,9 @@ export const crearDocumentSchema = z.object({
 });
 export type CrearDocument = z.infer<typeof crearDocumentSchema>;
 
+/** Compartir (o deixar de compartir) un document amb l'inquilí al portal. */
+export const compartirDocumentSchema = z.object({ visibleLlogater: z.boolean() });
+
 export const llistarDocumentsQuerySchema = z.object({
   entitat: entitatDocumentEnum,
   entitatId: uuidSchema,

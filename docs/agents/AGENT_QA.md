@@ -16,6 +16,8 @@ qualsevol PR.
   que aplica totes les migracions. Corren només amb `TEST_DATABASE_URL`.
 - `tests/integration/api.test.ts` prova tots els endpoints a partir de la taula de
   `tests/helpers/endpoints.ts`; un endpoint nou s'hi ha d'afegir.
+- `tests/integration/portal.test.ts` prova el portal del llogater, amb la seva pròpia taula
+  d'endpoints: cap inquilí pot llegir ni tocar res d'un altre.
 - Encara no hi ha tests de components.
 - La fiança no té límits (migració `013`): el cas obligatori 4 ja no aplica.
 

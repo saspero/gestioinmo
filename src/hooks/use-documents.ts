@@ -19,6 +19,10 @@ export interface Document {
   mida: number;
   parts: number;
   pujatPer: string | null;
+  /** L'ha enviat l'inquilí des del portal. */
+  pujatPerInquili: boolean;
+  /** Compartit amb l'inquilí al portal. */
+  visibleLlogater: boolean;
   createdAt: string;
 }
 
@@ -52,7 +56,23 @@ export function errorFitxer(fitxer: File): string | undefined {
   return undefined;
 }
 
-async function pujarDocument(entitat: EntitatDocument, entitatId: string, fitxer: File): Promise<Document> {
+/** Envia el contingut d'un document ja registrat i el tanca. `base`: `/api/documents` o la del portal. */
+export async function enviarTrossos(
+  base: string,
+  document: { id: string; parts: number; midaPart: number },
+  fitxer: File
+): Promise<void> {
+  for (let idx = 0; idx < document.parts; idx++) {
+    await apiFetch(`${base}/${document.id}/parts/${idx}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: fitxer.slice(idx * document.midaPart, (idx + 1) * document.midaPart),
+    });
+  }
+  await apiFetch(`${base}/${document.id}/completar`, { method: 'POST' });
+}
+
+async function pujarDocument(entitat: EntitatDocument, entitatId: string, fitxer: File): Promise<void> {
   const error = errorFitxer(fitxer);
   if (error) throw new ApiFetchError('VALIDATION_ERROR', error);
 
@@ -68,16 +88,7 @@ async function pujarDocument(entitat: EntitatDocument, entitatId: string, fitxer
   });
 
   try {
-    for (let idx = 0; idx < document.parts; idx++) {
-      const tros = fitxer.slice(idx * document.midaPart, (idx + 1) * document.midaPart);
-      await apiFetch(`/api/documents/${document.id}/parts/${idx}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: tros,
-      });
-    }
-    const { data } = await apiFetch<Document>(`/api/documents/${document.id}/completar`, { method: 'POST' });
-    return data;
+    await enviarTrossos('/api/documents', document, fitxer);
   } catch (err) {
     // No es deixa una pujada a mitges: el servidor també les neteja al cap d'un dia.
     await apiFetch(`/api/documents/${document.id}`, { method: 'DELETE' }).catch(() => undefined);
@@ -95,6 +106,16 @@ export function usePujarDocument(entitat: EntitatDocument, entitatId: string) {
   });
 }
 
+/** Comparteix un document amb l'inquilí al portal, o el deixa de compartir. */
+export function useCompartirDocument(entitat: EntitatDocument, entitatId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, visibleLlogater }: { id: string; visibleLlogater: boolean }) =>
+      apiFetch<Document>(`/api/documents/${id}`, { method: 'PATCH', body: JSON.stringify({ visibleLlogater }) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: documentsKeys.list(entitat, entitatId) }),
+  });
+}
+
 export function useEsborrarDocument(entitat: EntitatDocument, entitatId: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -107,10 +128,13 @@ export function useEsborrarDocument(entitat: EntitatDocument, entitatId: string)
 }
 
 /** Baixa tots els trossos, els ajunta i desa el fitxer amb el seu nom original. */
-export async function descarregarDocument(document: Document): Promise<void> {
+export async function descarregarDocument(
+  document: Pick<Document, 'id' | 'nom' | 'mime' | 'parts'>,
+  base = '/api/documents'
+): Promise<void> {
   const trossos: ArrayBuffer[] = [];
   for (let idx = 0; idx < document.parts; idx++) {
-    trossos.push(await apiFetchBinary(`/api/documents/${document.id}/parts/${idx}`));
+    trossos.push(await apiFetchBinary(`${base}/${document.id}/parts/${idx}`));
   }
   const url = URL.createObjectURL(new Blob(trossos, { type: document.mime }));
   try {

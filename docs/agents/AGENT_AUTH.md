@@ -18,6 +18,8 @@ qui està autenticat.
   al servidor amb `sessioVigent`, des de `authenticate` (`src/app/api/_lib/auth.ts`) i
   `getDashboardSession` (`src/app/(dashboard)/_lib/session.ts`). El rol es llegeix de la
   BD a cada petició, no del JWT.
+- El portal del llogater té autenticació pròpia a `portal.ts` (cookie, token i taules
+  separats; `docs/architecture.md` §2). El middleware tria quina sessió mira segons la ruta.
 - `tenant-context.ts` fixa el `search_path` amb `set_config(..., true)`, no amb `SET`.
 
 Si aquestes instruccions i el codi o `docs/` no coincideixen, manen el codi i `docs/`.

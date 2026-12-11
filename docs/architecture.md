@@ -62,16 +62,19 @@ src/
 │   │   ├── informes/{page, [informe]} # 8 informes, en pantalla, PDF i CSV
 │   │   ├── configuracio/page.tsx      # només admin: agència i usuaris
 │   │   └── compte/page.tsx            # el meu compte: canvi de contrasenya
-│   ├── (portal)/                      # buit: Portal del llogater, fase final (§9)
+│   ├── (portal)/                      # Portal del llogater (§3)
+│   │   ├── _lib/session.ts            # getPortalSession
+│   │   └── portal/{(public)/{login, recuperar, activar}, (privat)/{page, rebuts, incidencies, documents, compte}}
 │   └── api/
-│       ├── _lib/                      # auth.ts (authenticate), handler.ts, export.ts, pdf-informe.ts
+│       ├── _lib/                      # auth.ts (authenticate), handler.ts, export.ts, pdf-informe.ts, pdf-rebut.ts
 │       ├── propietats/…               # [id], [id]/titulars, [id]/unitats, [id]/unitats/[unitatId]
-│       ├── propietaris/…, inquilins/… # [id], propietaris/[id]/propietats
+│       ├── propietaris/…, inquilins/… # [id], propietaris/[id]/propietats, inquilins/[id]/portal
 │       ├── contractes/…               # [id], resoldre, conceptes, garanties, avisos
 │       ├── pagaments/…                # [id], [id]/cobrar, generar, remeses
 │       ├── liquidacions/…             # [id], [id]/pagar
 │       ├── despeses/…, incidencies/…  # incidencies/[id]/comentaris, resoldre
 │       ├── documents/…                # [id], [id]/parts/[idx], [id]/completar
+│       ├── portal/…                   # incidencies, comentaris, documents, rebuts/[id]/pdf (sessió del portal)
 │       └── informes/…                 # dashboard, llistats/[informe], [recurs]/export
 ├── components/
 │   ├── ui/                            # primitives (botó, input, diàleg, pestanyes, toast...)
@@ -79,21 +82,22 @@ src/
 │   └── lib/utils.ts                   # cn()
 ├── features/
 │   └── [modul]/                       # auth, configuracio, propietats, propietaris, inquilins, persones,
-│       │                              # contractes, pagaments, liquidacions, despeses, incidencies, documents, informes
+│       │                              # contractes, pagaments, liquidacions, despeses, incidencies, documents, informes, portal
 │       ├── components/                # vistes del mòdul (llistat, detall, formularis)
 │       ├── hooks/index.ts             # buit (vestigi): els hooks reals són a src/hooks/
-│       ├── actions.ts                 # Server Actions (només auth i configuració)
+│       ├── actions.ts                 # Server Actions (només auth, configuració i portal)
 │       └── types.ts
 ├── hooks/
 │   ├── api-client.ts                  # apiFetch: envelope { data, meta } / { error }
 │   ├── query-client.ts                # configuració global de React Query
 │   └── use-[recurs].ts                # hooks de lectura i mutació per recurs
 ├── lib/
-│   ├── auth/                          # jwt, password, session (sessioVigent), tenant-context, rbac, recuperacio
+│   ├── auth/                          # jwt, password, session (sessioVigent), tenant-context, rbac, recuperacio, portal
 │   ├── crypto/xifratge.ts             # AES-256-GCM i hash de cerca
 │   ├── db/                            # pool, una funció per operació i domini, pagination, pg-error, tenants
 │   ├── validations/                   # schemas Zod per domini
 │   ├── email.ts                       # enviament de correu (Resend o registre)
+│   ├── portal-correus.ts              # invitació, recuperació i avisos del portal
 │   ├── logger.ts
 │   └── errors.ts                      # apiSuccess / apiError
 └── types/
@@ -106,12 +110,26 @@ src/
 | `src/middleware.ts`, `src/lib/auth/**`, `src/lib/crypto/**` | Auth Specialist |
 | `src/app/api/**`, `src/lib/db/**`, `src/lib/validations/**` | API Engineer |
 | `src/components/ui/**`, `src/components/shared/**` | UI Components |
-| `src/features/[modul]/components|actions.ts|types.ts`, `src/app/(dashboard)/**`, `src/app/(auth)/**` | Feature Developer |
+| `src/features/[modul]/components|actions.ts|types.ts`, `src/app/(dashboard)/**`, `src/app/(auth)/**`, `src/app/(portal)/**` | Feature Developer |
 | `src/hooks/**` | State & Data |
-| `src/lib/logger.ts`, `src/lib/errors.ts`, `src/lib/email.ts`, `src/types/**` | Arquitecte (aquest document en defineix el contracte) |
+| `src/lib/logger.ts`, `src/lib/errors.ts`, `src/lib/email.ts`, `src/lib/portal-correus.ts`, `src/types/**` | Arquitecte (aquest document en defineix el contracte) |
 
-El **Portal del llogater** (`(portal)`, mòdul 3.9 de `docs/requirements.md`) té la
-carpeta reservada però buida — vegeu §9.
+### Portal del llogater (mòdul 3.9)
+
+Aïllat de l'aplicació interna a cada capa:
+
+- **Sessió pròpia**: cookie `gestinmo_portal`, JWT amb `rol: 'llogater'` i taules
+  `public.portal_*`. `verifyToken` rebutja els tokens del portal i `verifyPortalToken` els
+  dels usuaris interns. Dura 12 hores, sense renovació.
+- **Accés a les dades**: `withPortalContext` (sense usuari intern: l'auditoria hi queda sense
+  `usuari_id`) i `src/lib/db/portal.ts`, on cada consulta filtra per la persona de la sessió
+  i només selecciona el que l'inquilí pot veure. Cap endpoint del portal fa servir les
+  consultes dels mòduls interns per llegir fitxes.
+- **API**: `/api/portal/**` passa sempre per `ambPortal` (`src/app/api/portal/_lib/portal.ts`),
+  que comprova la sessió a la BD i, per a qualsevol canvi, que hi hagi un contracte actiu.
+  Les pàgines llegeixen directament des de Server Components.
+- **Un email a més d'una agència**: s'entra a la primera on la contrasenya coincideix. Qui
+  posi la mateixa contrasenya a dues agències només podrà entrar a la més antiga.
 
 ---
 
@@ -119,7 +137,7 @@ carpeta reservada però buida — vegeu §9.
 
 - **Route groups**: `(auth)` (login i recuperació de contrasenya, sense navegació),
   `(dashboard)` (aplicació interna, requereix sessió amb rol `admin`/`gestor`/`comptable`),
-  `(portal)` (fase final, credencials de llogater separades de `tenant_users`).
+  `(portal)` (inquilins, amb credencials separades de `tenant_users`).
 - **`layout.tsx`**: el de `(dashboard)` resol la sessió una sola vegada
   (`getDashboardSession`) i pinta el menú segons el rol.
 - **Pàgines**: cada `page.tsx` és un Server Component que comprova el permís del mòdul
@@ -134,8 +152,8 @@ carpeta reservada però buida — vegeu §9.
     **route handlers** de `app/api/**`, cridats pels hooks de React Query. Això dona
     invalidació de caché i actualitzacions optimistes.
   - Les **Server Actions** (`features/*/actions.ts`) es reserven per a formularis que no
-    passen per React Query: login, logout, canvi i recuperació de contrasenya, i
-    configuració de l'agència i dels usuaris.
+    passen per React Query: login, logout, canvi i recuperació de contrasenya (també les
+    del portal), i configuració de l'agència i dels usuaris.
   - Mai es duplica lògica: tots dos camins criden la mateixa funció de `src/lib/db/`.
 - **Metadata**: `metadata` per pàgina amb el títol del mòdul (`"Propietats · Gestinmo"`);
   `lang="ca"` a `app/layout.tsx`.
@@ -285,17 +303,15 @@ Els dos camins d'escriptura conflueixen a la mateixa funció de `src/lib/db/[dom
 
 **Pendents**
 
-- **Portal del llogater** (`docs/requirements.md` §3.9): route group `(portal)` reservat i
-  buit. Autenticació separada de `tenant_users` (credencials pròpies per persona amb
-  `tipus = 'inquili'`) amb un `rol` diferenciat al JWT. Es dissenyarà quan s'abordi.
+- **Pagament en línia des del portal**: fora de la primera versió.
 - **Internacionalització** més enllà del català: no requerida (`docs/requirements.md` §4).
 
 **Preses (abans figuraven com a pendents)**
 
 - **Rebuts vençuts i mora**: `pg_cron` a Supabase executa cada nit
   `marcar_pagaments_vencuts_tots_tenants()` (`docs/db-schema.md` §6).
-- **Correu**: Resend, opcional. Ara només s'envien enllaços de recuperació de
-  contrasenya; activar-lo necessita un domini verificat.
+- **Correu**: Resend, opcional. S'hi envien els enllaços de recuperació de
+  contrasenya i els correus del portal (invitació i avisos d'incidències); activar-lo necessita un domini verificat.
 - **Rebuts mensuals**: es generen amb el botó "Generar rebuts del mes", no
   automàticament.
 

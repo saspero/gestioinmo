@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
-import { signToken } from '@/lib/auth/jwt';
+import { signPortalToken, signToken } from '@/lib/auth/jwt';
 import { middleware } from '@/middleware';
 
 const USUARI = {
@@ -37,5 +37,41 @@ describe('middleware amb contrasenya temporal', () => {
   it('no afecta les sessions normals', async () => {
     const resposta = await middleware(await peticio('/propietats', false));
     expect(resposta.headers.get('location')).toBeNull();
+  });
+});
+
+describe('middleware del portal del llogater', () => {
+  const INQUILI = { sub: USUARI.sub, tenant_id: USUARI.tenant_id, jti: USUARI.jti };
+  const anar = (ruta: string, cookie = '') =>
+    middleware(new NextRequest(`https://app.test${ruta}`, { headers: cookie ? { cookie } : {} }));
+
+  it('deixa entrar amb la sessió del portal', async () => {
+    const cookie = `gestinmo_portal=${await signPortalToken(INQUILI, 60)}`;
+    for (const ruta of ['/portal', '/portal/rebuts', '/api/portal/incidencies']) {
+      expect((await anar(ruta, cookie)).status, ruta).toBe(200);
+    }
+  });
+
+  it('les pantalles sense sessió són públiques', async () => {
+    for (const ruta of ['/portal/login', '/portal/recuperar', '/portal/activar']) {
+      expect((await anar(ruta)).status, ruta).toBe(200);
+    }
+  });
+
+  it('sense sessió envia al login del portal, i l’API respon 401', async () => {
+    expect((await anar('/portal/rebuts')).headers.get('location')).toBe('https://app.test/portal/login');
+    expect((await anar('/api/portal/incidencies')).status).toBe(401);
+  });
+
+  it('la sessió de l’agència no obre el portal, ni la del portal l’agència', async () => {
+    const agencia = await signToken(USUARI, 60);
+    const portal = await signPortalToken(INQUILI, 60);
+    for (const cookie of [`gestinmo_session=${agencia}`, `gestinmo_portal=${agencia}`]) {
+      expect((await anar('/portal', cookie)).headers.get('location')).toBe('https://app.test/portal/login');
+    }
+    for (const cookie of [`gestinmo_session=${portal}`, `gestinmo_portal=${portal}`]) {
+      expect((await anar('/propietats', cookie)).headers.get('location')).toContain('https://app.test/login');
+      expect((await anar('/api/inquilins', cookie)).status).toBe(401);
+    }
   });
 });
