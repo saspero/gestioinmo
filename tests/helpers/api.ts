@@ -65,10 +65,16 @@ function prepararCos(cos: unknown): BodyInit | undefined {
 }
 
 /** `cos`: un objecte s'envia com a JSON; un string o un Buffer, tal com és. */
-export async function cridar(metode: Metode, url: string, token?: string | null, cos?: unknown): Promise<Resposta> {
+export async function cridar(
+  metode: Metode,
+  url: string,
+  token?: string | null,
+  cos?: unknown,
+  cookie = AUTH_COOKIE_NAME
+): Promise<Resposta> {
   const request = new NextRequest(`http://localhost/api${url}`, {
     method: metode,
-    headers: token ? { cookie: `${AUTH_COOKIE_NAME}=${token}` } : {},
+    headers: token ? { cookie: `${cookie}=${token}` } : {},
     body: prepararCos(cos),
   });
   const { carregar, params } = resoldre(request.nextUrl.pathname.replace('/api', ''));

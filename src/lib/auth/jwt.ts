@@ -74,6 +74,43 @@ export async function verifyToken(token: string): Promise<JwtPayload | null> {
   }
 }
 
+/** Sessió d'un inquilí al portal (`src/lib/auth/portal.ts`). `sub` és `portal_accessos.id`. */
+export interface PortalJwtPayload {
+  sub: string;
+  tenant_id: string;
+  jti: string;
+}
+
+const portalJwtPayloadSchema = z.object({
+  sub: z.string().uuid(),
+  tenant_id: z.string().uuid(),
+  rol: z.literal('llogater'),
+  jti: z.string().uuid(),
+});
+
+export async function signPortalToken(payload: PortalJwtPayload, expiracioMinuts: number): Promise<string> {
+  return new SignJWT({ tenant_id: payload.tenant_id, rol: 'llogater', jti: payload.jti })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(payload.sub)
+    .setIssuedAt()
+    .setExpirationTime(`${expiracioMinuts}m`)
+    .sign(getJwtSecret());
+}
+
+/**
+ * Com `verifyToken`, però només per a tokens del portal. El `rol` els separa: cadascuna de
+ * les dues funcions rebutja els tokens de l'altra, encara que la signatura sigui bona.
+ */
+export async function verifyPortalToken(token: string): Promise<PortalJwtPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getJwtSecret(), { algorithms: ['HS256'] });
+    const parsed = portalJwtPayloadSchema.safeParse(payload);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Renovació lliscant: un token es renova quan n'ha passat més de la meitat de la vida.
  * Abans no cal, i així una sessió activa no escriu a la BD a cada clic.

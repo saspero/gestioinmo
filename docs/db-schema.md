@@ -2,7 +2,7 @@
 
 Font de veritat de l'esquema PostgreSQL. Generat a partir de [`CLAUDE.md`](../CLAUDE.md) i
 [`docs/requirements.md`](requirements.md) per l'agent Database Engineer, i contrastat el
-desembre de 2026 amb l'esquema real que creen les migracions `001`-`025`. Els agents **API
+desembre de 2026 amb l'esquema real que creen les migracions `001`-`027`. Els agents **API
 Engineer** i **Auth Specialist** han de llegir aquest document abans d'escriure cap query.
 
 ---
@@ -14,6 +14,7 @@ public.tenants          -- agències registrades (metadades globals)
 public.tenant_users     -- usuaris interns i el seu tenant/rol
 public.tenant_user_sessions -- sessions JWT (revocació/expiració)
 public.tenant_user_password_resets -- enllaços de recuperació de contrasenya (025)
+public.portal_accessos, portal_sessions, portal_enllacos -- accés dels inquilins al portal (026)
 
 tenant_{uuid}.propietats
 tenant_{uuid}.unitats
@@ -25,7 +26,7 @@ tenant_{uuid}.pagaments
 
 Cada agència (tenant) té el seu propi schema PostgreSQL, `tenant_{uuid}`, amb una còpia
 completa de les taules de domini. Les úniques taules que conviuen entre totes les
-agències són les de `public` (tenants, usuaris interns i sessions).
+agències són les de `public` (tenants, usuaris interns, accessos al portal i sessions).
 
 ### 1.1 Migracions
 
@@ -63,6 +64,8 @@ Hi ha dos tipus de migració:
 | `023_liquidacions` | Tenant | IVA i pagament de liquidacions, `liquidacio_linies`, comissió per propietat |
 | `024_rls_totes_taules` | Tenant | RLS a totes les taules del tenant |
 | `025_recuperacio_contrasenya` | Global | `public.tenant_user_password_resets` |
+| `026_portal_llogater` | Global | `public.portal_accessos`, `portal_sessions`, `portal_enllacos` |
+| `027_portal_visibilitat` | Tenant | Què veu l'inquilí: `incidencies.origen_portal` i `visible_llogater` a comentaris i documents |
 
 **Afegir una migració nova**: si és de tenant, s'afegeix a `MIGRACIONS_TENANT`
 (`src/lib/db/tenants.ts`) perquè la rebin els tenants nous; si és global, a
@@ -173,7 +176,7 @@ polimòrfica, sense FK).
 | created_at / updated_at / deleted_at | TIMESTAMPTZ | |
 
 El **Portal llogater** (rol extern) **no** és un `tenant_users`: és un usuari amb
-credencials pròpies, fora d'abast d'aquesta primera passada — vegeu secció 8.
+credencials pròpies a `public.portal_accessos` — vegeu §3.3c.
 
 ### 3.3 `public.tenant_user_sessions` — 002_auth.sql
 
@@ -210,6 +213,26 @@ Enllaços de recuperació de contrasenya per correu. Caduquen als 30 minuts, só
 | token_hash | TEXT UNIQUE NOT NULL | SHA-256 del token; el token només viatja al correu |
 | ip_address | INET | Qui l'ha demanat |
 | created_at / expires_at / used_at | TIMESTAMPTZ | `used_at` també es posa en anul·lar-lo |
+
+### 3.3c `public.portal_accessos` / `portal_sessions` / `portal_enllacos` — 026_portal_llogater.sql
+
+Accés dels inquilins al portal. `persona_id` és de `tenant_{uuid}.persones`, i per això no té FK.
+
+| Camp de `portal_accessos` | Tipus | Notes |
+|---|---|---|
+| id | UUID PK | `sub` del JWT del portal |
+| tenant_id | UUID FK → tenants | ON DELETE CASCADE |
+| persona_id | UUID NOT NULL | UNIQUE amb `tenant_id` |
+| email_hash | TEXT NOT NULL | HMAC de l'email en minúscules (`hashCerca`): no s'hi desa en clar. UNIQUE amb `tenant_id` |
+| password_hash | TEXT | NULL fins que accepta la invitació |
+| actiu | BOOLEAN | `false` = revocat |
+| intents_fallits / bloquejat_fins | | 5 intents, 15 minuts |
+| ultim_login / convidat_el / created_at / updated_at | TIMESTAMPTZ | |
+
+`portal_sessions` (`acces_id`, `token_jti`, `ip_address`, `user_agent`, `expires_at`,
+`revoked_at`) és l'equivalent de §3.3. `portal_enllacos` (`acces_id`, `tipus`:
+`invitacio` o `recuperacio`, `token_hash`, `expires_at`, `used_at`) ho és de §3.3b: una
+invitació val 7 dies i una recuperació 30 minuts. Crear un enllaç anul·la els anteriors.
 
 ### 3.4 `propietats` — 003_propietats.sql (schema de tenant)
 
@@ -424,6 +447,7 @@ en cascada i el contingut torna a quedar per liquidar. Ho genera `generarLiquida
 | unitat_id | UUID FK → unitats | `ON DELETE RESTRICT` |
 | contracte_id | UUID FK → contractes | Opcional |
 | reportador_id | UUID FK → persones | Opcional |
+| origen_portal | BOOLEAN | `true` si l'ha obert l'inquilí des del portal (`027`): només aquestes hi surten |
 | titol | TEXT NOT NULL | |
 | descripcio | TEXT | |
 | prioritat | ENUM `prioritat_incidencia` | `baixa`, `normal`, `alta`, `urgent` |
@@ -440,6 +464,8 @@ de nova referenciant l'anterior.
 
 Autor opcional com a `persones` (ex: llogater) o `public.tenant_users` (ex: gestor); com
 a mínim un dels dos ha d'estar informat (`incidencia_comentaris_check_autor`).
+`visible_llogater` (`027`) separa les respostes a l'inquilí de les notes internes, que són
+el valor per defecte.
 
 ### 3.14b `documents` / `document_parts` — 019_documents.sql (schema de tenant)
 
@@ -458,6 +484,8 @@ comprova que existeix abans de crear el document (`src/lib/db/documents.ts`).
 | parts | INTEGER | Nombre de trossos |
 | complet | BOOLEAN | Cert quan han arribat tots els trossos; els incomplets no es llisten i s'esborren al cap d'un dia |
 | pujat_per | UUID FK → `public.tenant_users` | `ON DELETE SET NULL` |
+| pujat_per_persona | UUID FK → persones | Inquilí que l'ha pujat des del portal (`027`) |
+| visible_llogater | BOOLEAN | Compartit amb l'inquilí al portal; `false` per defecte (`027`) |
 
 `document_parts` (`document_id`, `idx`, `dades_enc`) guarda el contingut en trossos de
 3 MB xifrats a l'aplicació amb `DATA_ENCRYPTION_KEY` (§7.1). Es parteix perquè
@@ -711,7 +739,7 @@ adequats:
 
 | Camp | Ubicació | Motiu |
 |---|---|---|
-| `password_hash` | `public.tenant_users` | Mai surt de `src/lib/auth/` |
+| `password_hash` | `public.tenant_users`, `public.portal_accessos` | Mai surt de `src/lib/auth/` |
 | `iban_enc` (desxifrat) | `persones` | Dada bancària; només per a qui té permís explícit sobre Propietaris/Pagaments |
 | `nif_enc`/`nif_hash` (desxifrat) | `persones` | Dada personal identificativa (RGPD) |
 | `JWT_SECRET` | variable d'entorn | Compromet tota l'autenticació del tenant |
@@ -726,13 +754,8 @@ Code Reviewer (`docs/agents/AGENT_REVIEWER.md` §3).
 
 ## 8. Abast de les migracions
 
-El mòdul **3.9 Portal del llogater** està marcat com a *fase final* a
-`docs/requirements.md` i a `CLAUDE.md`. Cap migració crea encara taules per a
-`AccesLlogater` ni `Notificacio`. Quan s'abordi aquesta fase tindrà una migració nova
-(la propera lliure és la `026`), seguint el mateix patró: credencials pròpies separades de
-`tenant_users` i un rol diferenciat al JWT. Els mòduls 1 a 8 (Auth, Propietats, Propietaris, Inquilins,
-Contractes, Pagaments, Incidències, Informes) estan coberts íntegrament per les taules
-d'aquest document; el mòdul 8 "Informes & Dashboard" és de consulta/agregació i no
+La propera migració lliure és la `028`. Els nou mòduls de `docs/requirements.md` estan
+coberts íntegrament per les taules d'aquest document; el mòdul 8 "Informes & Dashboard" és de consulta/agregació i no
 requereix taules pròpies — les seves queries es construeixen sobre les taules existents.
 
 ---

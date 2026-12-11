@@ -17,6 +17,10 @@ export interface Document {
   mida: number;
   parts: number;
   pujatPer: string | null;
+  /** L'ha pujat l'inquilí des del portal; ell sempre el veu. */
+  pujatPerInquili: boolean;
+  /** Compartit amb l'inquilí al portal. */
+  visibleLlogater: boolean;
   createdAt: string;
 }
 
@@ -28,9 +32,11 @@ export interface DocumentIntern extends Document {
 const DOCUMENT_COLUMNS = `
   d.id, d.entitat, d.entitat_id AS "entitatId", d.nom, d.mime, d.mida, d.parts, d.complet,
   d.created_at AS "createdAt",
-  NULLIF(concat_ws(' ', tu.nom, tu.cognoms), '') AS "pujatPer"`;
+  NULLIF(concat_ws(' ', COALESCE(tu.nom, pe.nom), COALESCE(tu.cognoms, pe.cognoms)), '') AS "pujatPer",
+  d.pujat_per_persona IS NOT NULL AS "pujatPerInquili", d.visible_llogater AS "visibleLlogater"`;
 
-const DOCUMENT_FROM = 'documents d LEFT JOIN public.tenant_users tu ON tu.id = d.pujat_per';
+const DOCUMENT_FROM = `documents d LEFT JOIN public.tenant_users tu ON tu.id = d.pujat_per
+  LEFT JOIN persones pe ON pe.id = d.pujat_per_persona`;
 
 // Una consulta fixa per entitat: el nom de la taula mai surt de l'entrada de l'usuari.
 const EXISTEIX_ENTITAT: Record<EntitatDocument, string> = {
@@ -127,6 +133,13 @@ export async function llegirPartDocument(client: PoolClient, id: string, idx: nu
     [id, idx]
   );
   return rows[0] ? desxifrar(rows[0].dadesEnc, contextPart(id, idx)) : null;
+}
+
+/** Comparteix un document amb l'inquilí al portal, o el deixa de compartir. */
+export async function compartirDocument(client: PoolClient, id: string, visible: boolean): Promise<Document | null> {
+  await client.query('UPDATE documents SET visible_llogater = $2 WHERE id = $1 AND pujat_per_persona IS NULL', [id, visible]);
+  const document = await obtenirDocument(client, id);
+  return document && sensePujada(document);
 }
 
 export async function esborrarDocument(client: PoolClient, id: string): Promise<boolean> {

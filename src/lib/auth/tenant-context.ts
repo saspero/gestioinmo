@@ -39,8 +39,22 @@ export async function withTenantContext<T>(
   payload: Pick<JwtPayload, 'tenant_id' | 'sub'>,
   fn: (client: PoolClient) => Promise<T>
 ): Promise<T> {
-  const tenantId = uuidSchema.parse(payload.tenant_id);
-  const currentUserId = uuidSchema.parse(payload.sub);
+  return ambContext(uuidSchema.parse(payload.tenant_id), uuidSchema.parse(payload.sub), fn);
+}
+
+/**
+ * Context d'una petició del portal del llogater. No hi ha cap usuari intern al darrere, així
+ * que l'auditoria hi queda sense `usuari_id` (la fila ja diu quina persona l'ha creada).
+ */
+export async function withPortalContext<T>(tenantId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  return ambContext(uuidSchema.parse(tenantId), '', fn);
+}
+
+async function ambContext<T>(
+  tenantId: string,
+  currentUserId: string,
+  fn: (client: PoolClient) => Promise<T>
+): Promise<T> {
 
   const client = await getDomainPool().connect();
   try {

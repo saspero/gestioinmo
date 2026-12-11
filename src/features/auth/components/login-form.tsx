@@ -17,8 +17,14 @@ function SubmitButton() {
   );
 }
 
-export function LoginForm({ from }: { from?: string }) {
-  const [state, action] = useActionState<LoginState, FormData>(loginAction, {});
+interface LoginFormProps {
+  from?: string;
+  /** El portal del llogater fa servir el mateix formulari amb la seva pròpia acció. */
+  action?: (prev: LoginState, formData: FormData) => Promise<LoginState>;
+}
+
+export function LoginForm({ from, action: accio = loginAction }: LoginFormProps) {
+  const [state, action] = useActionState<LoginState, FormData>(accio, {});
 
   return (
     <form action={action} className="flex flex-col gap-4" noValidate>

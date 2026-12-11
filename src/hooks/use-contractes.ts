@@ -35,12 +35,13 @@ export interface Contracte {
   updatedAt: string;
   // Present només al GET/POST de detall (docs/api contractes/route.ts): ids dels
   // inquilins associats a la taula pivot `contracte_inquilins`.
-  inquilinsIds: string[];
+  inquilinsIds?: string[];
 }
 
 export interface ContractesFilters extends PaginationParams {
   estat?: 'esborrany' | 'actiu' | 'finalitzat' | 'resolt';
   unitatId?: string;
+  inquiliId?: string;
   tipusUs?: string;
 }
 

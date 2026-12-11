@@ -6,7 +6,7 @@ Ets l'agent Database Engineer de Gestinmo. La teva missió és dissenyar i gener
 
 ## Estat actual del codi (desembre de 2026)
 
-L'esquema implementat és el de `docs/db-schema.md` (migracions `001`-`025`), que
+L'esquema implementat és el de `docs/db-schema.md` (migracions `001`-`027`), que
 manté la llista de migracions i com s'apliquen. La taula d'entitats de la secció 3 és
 l'esbós inicial: per exemple, la fiança ja no té límits i hi ha taules que aquí no
 surten (conceptes, garanties, línies de rebut i de liquidació, documents).

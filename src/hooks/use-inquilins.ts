@@ -53,6 +53,7 @@ export const inquilinsKeys = {
   list: (filters: InquilinsFilters) => [...inquilinsKeys.lists(), filters] as const,
   details: () => [...inquilinsKeys.all, 'detail'] as const,
   detail: (id: string) => [...inquilinsKeys.details(), id] as const,
+  portal: (id: string) => [...inquilinsKeys.detail(id), 'portal'] as const,
 };
 
 export function useListInquilins(filters: InquilinsFilters = {}) {
@@ -93,6 +94,41 @@ export function useUpdateInquili(id: string) {
       queryClient.invalidateQueries({ queryKey: inquilinsKeys.detail(id) });
       queryClient.invalidateQueries({ queryKey: inquilinsKeys.lists() });
     },
+  });
+}
+
+export interface AccesPortal {
+  estat: 'sense_acces' | 'convidat' | 'actiu' | 'revocat';
+  convidatEl: string | null;
+  ultimLogin: string | null;
+  emailCanviat: boolean;
+}
+
+/** Accés de l'inquilí al portal (src/app/api/inquilins/[id]/portal). */
+export function useAccesPortal(id: string) {
+  return useQuery({
+    queryKey: inquilinsKeys.portal(id),
+    queryFn: () => apiFetch<AccesPortal>(`/api/inquilins/${id}/portal`).then((res) => res.data),
+  });
+}
+
+export function useConvidarPortal(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    // `enllac` només ve quan no s'ha pogut enviar el correu.
+    mutationFn: () =>
+      apiFetch<{ correuEnviat: boolean; enllac: string | null }>(`/api/inquilins/${id}/portal`, {
+        method: 'POST',
+      }).then((res) => res.data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: inquilinsKeys.portal(id) }),
+  });
+}
+
+export function useRevocarPortal(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch<{ id: string }>(`/api/inquilins/${id}/portal`, { method: 'DELETE' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: inquilinsKeys.portal(id) }),
   });
 }
 

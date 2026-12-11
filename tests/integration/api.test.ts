@@ -147,7 +147,9 @@ describe.skipIf(!adminUrl)('API amb PostgreSQL real', () => {
   });
 
   it('la taula de proves cobreix tots els endpoints que existeixen', async () => {
-    expect(ENDPOINTS.map(nomEndpoint).sort()).toEqual(await endpointsExistents());
+    // Els del portal del llogater tenen una altra sessió: es proven a `portal.test.ts`.
+    const existents = (await endpointsExistents()).filter((x) => !x.includes(' /portal/'));
+    expect(ENDPOINTS.map(nomEndpoint).sort()).toEqual(existents);
   });
 
   describe('sessió', () => {
@@ -259,9 +261,20 @@ describe.skipIf(!adminUrl)('API amb PostgreSQL real', () => {
       ['propietat', '/despeses'],
       ['unitat', '/incidencies'],
       ['unitat', '/contractes'],
+      ['inquili', '/contractes'],
     ])("filtrar per un identificador de %s d'una altra agència a %s no retorna res", async (clau, url) => {
       const resposta = await cridar('GET', `${url}?${clau}Id=${idsB[clau]}`, tokens.admin);
       expect(resposta.json).toMatchObject({ data: [], meta: { total: 0 } });
+    });
+
+    it('filtra els contractes per inquilí', async () => {
+      const altre = (await crear('/inquilins', tokens.admin, { nom: 'Sense contracte' })).id;
+      const contractesDe = async (inquili: string) => {
+        const resposta = await cridar('GET', `/contractes?inquiliId=${inquili}`, tokens.admin);
+        return resposta.json.data.map((x: { id: string }) => x.id);
+      };
+      expect(await contractesDe(idsA.inquili)).toContain(idsA.contracte);
+      expect(await contractesDe(altre)).toEqual([]);
     });
 
     it("no es poden enllaçar dades pròpies amb les d'una altra agència", async () => {

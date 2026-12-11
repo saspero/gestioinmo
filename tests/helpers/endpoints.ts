@@ -92,6 +92,9 @@ export const ENDPOINTS: Endpoint[] = [
   e('GET', '/inquilins/[id]', '/inquilins/{inquili}', SI),
   e('PATCH', '/inquilins/[id]', '/inquilins/{inquili}', NO, () => ({ nom: 'Canviat' })),
   e('DELETE', '/inquilins/[id]', '/inquilins/{inquili}', NO),
+  e('GET', '/inquilins/[id]/portal', '/inquilins/{inquili}/portal', SI),
+  e('POST', '/inquilins/[id]/portal', '/inquilins/{inquili}/portal', NO),
+  e('DELETE', '/inquilins/[id]/portal', '/inquilins/{inquili}/portal', NO),
 
   e('GET', '/contractes', '/contractes', SI),
   e('POST', '/contractes', '/contractes', NO, contracteNou),
@@ -157,6 +160,7 @@ export const ENDPOINTS: Endpoint[] = [
 
   e('GET', '/documents', '/documents?entitat=propietat&entitatId={propietat}', SI),
   e('POST', '/documents', '/documents', NO, documentNou),
+  e('PATCH', '/documents/[id]', '/documents/{document}', NO, () => ({ visibleLlogater: true })),
   e('DELETE', '/documents/[id]', '/documents/{document}', NO),
   e('POST', '/documents/[id]/completar', '/documents/{document}/completar', NO),
   e('PUT', '/documents/[id]/parts/[idx]', '/documents/{document}/parts/0', NO, () => Buffer.from('hola')),

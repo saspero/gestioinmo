@@ -25,14 +25,27 @@ function SubmitButton({ children }: { children: React.ReactNode }) {
   );
 }
 
-const TORNAR = (
-  <Link href="/login" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
-    Torna a l&apos;inici de sessió
-  </Link>
-);
+function Tornar({ href }: { href: string }) {
+  return (
+    <Link href={href} className="text-sm text-muted-foreground underline-offset-4 hover:underline">
+      Torna a l&apos;inici de sessió
+    </Link>
+  );
+}
 
-export function SollicitarRecuperacioForm() {
-  const [state, action] = useActionState<RecuperacioState, FormData>(sollicitarRecuperacioAction, {});
+// Les propietats opcionals són per al portal del llogater, que té accions i login propis.
+interface SollicitarRecuperacioFormProps {
+  action?: (prev: RecuperacioState, formData: FormData) => Promise<RecuperacioState>;
+  loginHref?: string;
+  ajuda?: string;
+}
+
+export function SollicitarRecuperacioForm({
+  action: accio = sollicitarRecuperacioAction,
+  loginHref = '/login',
+  ajuda = "Si no el reps, mira la carpeta de correu brossa o demana a l'administrador de la teva agència que te la restableixi.",
+}: SollicitarRecuperacioFormProps) {
+  const [state, action] = useActionState<RecuperacioState, FormData>(accio, {});
 
   if (state.enviat) {
     return (
@@ -41,11 +54,8 @@ export function SollicitarRecuperacioForm() {
           Si <strong>{state.email}</strong> correspon a un compte actiu, t&apos;hi hem enviat un enllaç per triar una
           contrasenya nova. Caduca d&apos;aquí {MINUTS_VALIDESA_RECUPERACIO} minuts.
         </p>
-        <p className="text-sm text-muted-foreground">
-          Si no el reps, mira la carpeta de correu brossa o demana a l&apos;administrador de la teva agència que te la
-          restableixi.
-        </p>
-        {TORNAR}
+        <p className="text-sm text-muted-foreground">{ajuda}</p>
+        <Tornar href={loginHref} />
       </div>
     );
   }
@@ -56,13 +66,23 @@ export function SollicitarRecuperacioForm() {
         <Input name="email" type="email" autoComplete="username" defaultValue={state.email} autoFocus />
       </FormField>
       <SubmitButton>Envia l&apos;enllaç</SubmitButton>
-      {TORNAR}
+      <Tornar href={loginHref} />
     </form>
   );
 }
 
-export function RestablirContrasenyaForm({ token }: { token: string }) {
-  const [state, action] = useActionState<RestablirState, FormData>(restablirContrasenyaAction, {});
+interface RestablirContrasenyaFormProps {
+  token: string;
+  action?: (prev: RestablirState, formData: FormData) => Promise<RestablirState>;
+  loginHref?: string;
+}
+
+export function RestablirContrasenyaForm({
+  token,
+  action: accio = restablirContrasenyaAction,
+  loginHref = '/login',
+}: RestablirContrasenyaFormProps) {
+  const [state, action] = useActionState<RestablirState, FormData>(accio, {});
 
   return (
     <form action={action} className="flex flex-col gap-4" noValidate>
@@ -84,7 +104,7 @@ export function RestablirContrasenyaForm({ token }: { token: string }) {
         </p>
       )}
       <SubmitButton>Desa la contrasenya</SubmitButton>
-      {TORNAR}
+      <Tornar href={loginHref} />
     </form>
   );
 }

@@ -472,7 +472,7 @@ describe.skipIf(!adminUrl)('fluxos de negoci amb PostgreSQL real', () => {
       const assignada = await amb((c) => actualitzarIncidencia(c, incidencia.id, { assignatA: sessio.sub, estat: 'assignada' }));
       expect(assignada?.estat).toBe('assignada');
 
-      await amb((c) => crearComentari(c, incidencia.id, sessio.sub, { text: 'Hi vaig demà' }));
+      await amb((c) => crearComentari(c, incidencia.id, sessio.sub, { text: 'Hi vaig demà', visibleLlogater: false }));
       expect(await amb((c) => llistarComentaris(c, incidencia.id))).toHaveLength(1);
       expect((await amb((c) => llistarIncidencies(c, { ...QUERY, estat: 'assignada' }))).meta.total).toBe(1);
     });

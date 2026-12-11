@@ -32,6 +32,7 @@ const MIGRACIONS_TENANT = [
   '022_rebuts_linies.sql',
   '023_liquidacions.sql',
   '024_rls_totes_taules.sql',
+  '027_portal_visibilitat.sql',
 ] as const;
 
 export interface TenantProvisionat {
