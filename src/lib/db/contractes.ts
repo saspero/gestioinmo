@@ -294,6 +294,12 @@ export async function resoldreContracte(
 }
 
 export async function donarBaixaContracte(client: PoolClient, id: string): Promise<boolean> {
+  // Esborrar-ne un d'actiu deixaria la unitat ocupada per un contracte que ja no es veu.
+  const contracte = await obtenirContracte(client, id);
+  if (contracte?.estat === 'actiu') {
+    throw new BusinessRuleError('No es pot donar de baixa un contracte actiu. Resol-lo o finalitza-lo primer.');
+  }
+
   const { rowCount } = await client.query(
     'UPDATE contractes SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL',
     [id]

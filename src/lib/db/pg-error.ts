@@ -34,6 +34,15 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   pagaments_check_cobrament: 'Només es pot informar la data de cobrament en rebuts cobrats o regularitzats.',
 };
 
+/**
+ * Dada que PostgreSQL no pot desar (SQLSTATE de classe 22): un import que no cap a la
+ * columna, un caràcter nul dins d'un text... És culpa de la petició, no del servidor.
+ */
+export function esDadaNoValida(error: unknown): boolean {
+  const code = (error as PgDriverError | null)?.code;
+  return typeof code === 'string' && /^22[0-9A-Z]{3}$/.test(code);
+}
+
 export function translatePgError(error: unknown): string | null {
   const err = error as PgDriverError;
   if (!err || typeof err !== 'object' || !err.code) return null;

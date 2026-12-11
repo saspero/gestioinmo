@@ -14,7 +14,9 @@ qualsevol PR.
 - `tests/features/`: lògica de features (auth, informes, propietats).
 - `tests/integration/`: contra un PostgreSQL real creat per `tests/helpers/test-db.ts`,
   que aplica totes les migracions. Corren només amb `TEST_DATABASE_URL`.
-- Encara no hi ha tests de components ni de route handlers.
+- `tests/integration/api.test.ts` prova tots els endpoints a partir de la taula de
+  `tests/helpers/endpoints.ts`; un endpoint nou s'hi ha d'afegir.
+- Encara no hi ha tests de components.
 - La fiança no té límits (migració `013`): el cas obligatori 4 ja no aplica.
 
 Si aquestes instruccions i el codi o `docs/` no coincideixen, manen el codi i `docs/`.
