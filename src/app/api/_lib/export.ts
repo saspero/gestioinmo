@@ -4,10 +4,12 @@
 // pdfkit — no n'hi ha cap instal·lada encara): document PDF vàlid escrit a mà seguint
 // l'especificació mínima (catàleg, pàgina, stream de text, taula xref).
 
+import { textSegurCsv } from '../../../lib/csv';
+
 export function buildCsv(headers: string[], rows: Array<Record<string, unknown>>): string {
   const escapeCell = (value: unknown): string => {
-    const text = value === null || value === undefined ? '' : String(value);
-    if (/[",\n]/.test(text)) {
+    const text = value === null || value === undefined ? '' : textSegurCsv(String(value));
+    if (/[",\n\r]/.test(text)) {
       return `"${text.replace(/"/g, '""')}"`;
     }
     return text;

@@ -4,7 +4,7 @@
 
 import type { NextResponse } from 'next/server';
 import { apiError } from '../../../lib/errors';
-import { translatePgError } from '../../../lib/db/pg-error';
+import { esDadaNoValida, translatePgError } from '../../../lib/db/pg-error';
 import { BusinessRuleError } from '../../../lib/db/business-error';
 import { logger } from '../../../lib/logger';
 
@@ -19,6 +19,10 @@ export async function runHandler(fn: () => Promise<NextResponse>): Promise<NextR
     const pgMessage = translatePgError(error);
     if (pgMessage) {
       return apiError('CONFLICT', pgMessage);
+    }
+
+    if (esDadaNoValida(error)) {
+      return apiError('VALIDATION_ERROR', 'Alguna de les dades té un valor massa gran o amb caràcters no admesos.');
     }
 
     logger.error('Error inesperat en un route handler', {

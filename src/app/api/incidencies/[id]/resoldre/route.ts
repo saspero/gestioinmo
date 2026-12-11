@@ -20,7 +20,7 @@ export async function POST(request: NextRequest, { params }: RouteParams): Promi
     const { id } = await params;
     if (!uuidSchema.safeParse(id).success) return apiError('NOT_FOUND', 'Incidència no trobada.');
 
-    const body = await request.json().catch(() => ({}));
+    const body = await request.json().catch(() => null);
     const parsed = resoldreIncidenciaSchema.safeParse(body);
     if (!parsed.success) {
       return apiError('VALIDATION_ERROR', 'Dades de resolució no vàlides.', zodFieldErrors(parsed.error));

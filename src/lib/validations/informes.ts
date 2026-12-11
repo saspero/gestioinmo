@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { textSegurCsv } from '../csv';
 import { uuidSchema, dateStringSchema } from './common';
 import { sumarDies, sumarMesos } from './contractes';
 
@@ -170,7 +171,7 @@ export function formatValor(valor: ValorInforme | undefined, tipus: TipusColumna
 export function informeACsv(resultat: ResultatInforme): string {
   const cella = (text: string) => (/[";\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
   const valorCsv = (valor: ValorInforme | undefined) =>
-    typeof valor === 'number' ? String(valor).replace('.', ',') : (valor ?? '');
+    typeof valor === 'number' ? String(valor).replace('.', ',') : textSegurCsv(valor ?? '');
   const linies = [resultat.columnes.map((c) => cella(c.label)).join(';')];
   for (const fila of resultat.files) {
     linies.push(resultat.columnes.map((c) => cella(valorCsv(fila[c.id]))).join(';'));

@@ -363,6 +363,18 @@ export async function actualitzarUnitat(
 }
 
 export async function donarBaixaUnitat(client: PoolClient, id: string, propietatId: string): Promise<boolean> {
+  const { rows } = await client.query(
+    `SELECT 1 FROM contractes c JOIN unitats u ON u.id = c.unitat_id
+      WHERE u.id = $1 AND u.propietat_id = $2 AND c.estat = 'actiu' AND c.deleted_at IS NULL
+      LIMIT 1`,
+    [id, propietatId]
+  );
+  if (rows.length > 0) {
+    throw new BusinessRuleError(
+      'No es pot donar de baixa aquesta unitat: té un contracte actiu. Resol o finalitza el contracte primer.'
+    );
+  }
+
   const { rowCount } = await client.query(
     'UPDATE unitats SET deleted_at = now() WHERE id = $1 AND propietat_id = $2 AND deleted_at IS NULL',
     [id, propietatId]

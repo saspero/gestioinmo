@@ -12,7 +12,16 @@ export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
 
 export const uuidSchema = z.string().uuid('Identificador no vàlid');
 
-export const dateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data no vàlida (format YYYY-MM-DD)');
+/** `false` per a dates amb bon format que no existeixen, com el 31 de febrer. */
+function existeixData(data: string): boolean {
+  const d = new Date(`${data}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === data;
+}
+
+export const dateStringSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Data no vàlida (format YYYY-MM-DD)', abort: true })
+  .refine(existeixData, 'Aquesta data no existeix al calendari');
 
 /** Aplana un `ZodError` a `Record<string, string>` per al camp `fields` de l'envelope
  *  d'error (docs/architecture.md §5.1: "detall per camp, ex: sortida de Zod .flatten()"). */

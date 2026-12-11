@@ -216,7 +216,7 @@ Si estàs llegint aquest fitxer com a agent de Claude Code:
 | BDD / Migracions | ✅ Completat (`001`-`025` aplicades a Supabase; `012`, `014`, `016` i `025` són globals) |
 | Auth | ✅ Login, logout, sessions, RBAC, alta de tenants, canvi de contrasenya (`/compte`, obligatori amb una contrasenya temporal) i restabliment per l'administrador. Recuperació per correu (`/recuperar`, enllaç de 30 minuts d'un sol ús). Renovació lliscant de la sessió mentre hi ha activitat |
 | Mòduls funcionals | ✅ Mòduls 1-8 fets, amb la pestanya Informes (8 informes en pantalla, PDF i CSV). Propietaris i inquilins físics o jurídics. Documents adjunts (fins a 10 MB, xifrats a l'aplicació amb AES-256-GCM) a propietats, persones, contractes i incidències. Liquidacions als propietaris (Pagaments › Liquidacions) i Despeses |
-| Tests | 🟡 `src/lib` cobert (unitaris + integració amb PostgreSQL real). Falten components i route handlers |
+| Tests | 🟡 `src/lib` i tots els endpoints de `src/app/api` coberts (unitaris + integració amb PostgreSQL real). Falten els components |
 | Deploy | ✅ Producció a Vercel, cada merge a `main` desplega |
 | Portal del llogater | ⏳ Pendent (última fase) |
 
@@ -235,3 +235,7 @@ pooler a `.env.local`, no el transaction pooler de Supabase.
 Corren amb `TEST_DATABASE_URL` apuntant a un PostgreSQL amb permisos per crear bases de
 dades (a CI, el servei del workflow). Sense aquesta variable se salten i la cobertura
 queda per sota del llindar.
+
+Cada endpoint nou s'ha d'afegir a la taula de `tests/helpers/endpoints.ts` (un test falla si
+en falta algun): així hereta les proves de sessió, permisos per rol, aïllament entre agències
+i validació de `tests/integration/api.test.ts`.
