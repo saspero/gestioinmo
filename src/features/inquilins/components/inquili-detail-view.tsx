@@ -27,9 +27,7 @@ interface InquiliDetailViewProps {
 export function InquiliDetailView({ id, canWrite }: InquiliDetailViewProps) {
   const router = useRouter();
   const { data: inquili, isLoading, isError, refetch } = useInquili(id);
-  // Sense filtre `inquiliId` a l'API de contractes (docs/architecture.md §3): es llista
-  // una pàgina prou gran i es filtra pel `inquilinsIds` de cada contracte al client.
-  const { data: contractesData, isLoading: contractesLoading } = useListContractes({ pageSize: 100 });
+  const { data: contractesData, isLoading: contractesLoading } = useListContractes({ inquiliId: id, pageSize: 100 });
   const deleteInquili = useDeleteInquili();
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [editant, setEditant] = React.useState(false);
@@ -46,7 +44,7 @@ export function InquiliDetailView({ id, canWrite }: InquiliDetailViewProps) {
     return <InquiliForm inquili={inquili} onClose={() => setEditant(false)} />;
   }
 
-  const contractesInquili = (contractesData?.data ?? []).filter((c) => c.inquilinsIds.includes(id));
+  const contractesInquili = contractesData?.data ?? [];
 
   const columns: ColumnDef<Contracte>[] = [
     { id: 'dataInici', header: 'Data inici', cell: (row) => row.dataInici },

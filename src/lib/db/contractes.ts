@@ -129,6 +129,11 @@ export async function llistarContractes(
 
   if (query.estat) { values.push(query.estat); conditions.push(`estat = $${values.length}`); }
   if (query.unitatId) { values.push(query.unitatId); conditions.push(`unitat_id = $${values.length}`); }
+  if (query.inquiliId) {
+    values.push(query.inquiliId);
+    conditions.push(`EXISTS (SELECT 1 FROM contracte_inquilins ci
+                              WHERE ci.contracte_id = contractes.id AND ci.persona_id = $${values.length})`);
+  }
   if (query.tipusUs) { values.push(query.tipusUs); conditions.push(`tipus_us = $${values.length}`); }
 
   const where = `WHERE ${conditions.join(' AND ')}`;
