@@ -208,6 +208,7 @@ construeixi l'envelope a mà.
 | 403 | Autenticat però sense permís segons la matriu de rols (`docs/requirements.md` §2.2), o amb una contrasenya temporal pendent de canviar |
 | 404 | Recurs no trobat (o d'un altre tenant: mai es distingeix entre "no existeix" i "no és teu") |
 | 409 | Conflicte amb una regla de negoci. `src/lib/db/pg-error.ts` tradueix l'error de PostgreSQL a un missatge llegible; `BusinessRuleError` fa el mateix per a les regles que comprova l'aplicació |
+| 429 | Massa peticions seguides d'un mateix compte (§10) |
 | 500 | Error inesperat: es registra amb `logger.error` i es retorna un missatge genèric |
 
 ### 5.3 Server Actions
@@ -240,9 +241,9 @@ JSON estructurat via `src/lib/logger.ts` (`logger.info(msg, context)`), amb `tim
 ### 6.3 Què no es registra mai
 
 Contrasenyes, tokens JWT complets, claus (`JWT_SECRET`, `DATA_ENCRYPTION_KEY`), IBAN o NIF
-d'inquilins i propietaris. Excepció controlada: mentre no hi hagi proveïdor de correu, el
-correu de recuperació de contrasenya (amb l'enllaç) es registra amb `warn` perquè
-l'administrador el pugui fer arribar.
+d'inquilins i propietaris. Els emails s'hi escriuen retallats (`emailOcult`). Si no hi ha
+proveïdor de correu, en producció només es registra que un correu no s'ha enviat: el text
+porta l'enllaç de recuperació i només es mostra en desenvolupament.
 
 ### 6.4 Logging tècnic vs. auditoria de negoci
 
@@ -250,6 +251,9 @@ l'administrador el pugui fer arribar.
   capturat per Vercel).
 - **Auditoria de negoci** (taula `auditoria` de cada tenant, alimentada per triggers):
   registre permanent de qui ha modificat què. Cap dels dos substitueix l'altre.
+- **Activitat de seguretat** (`public.esdeveniments_seguretat`, `src/lib/db/seguretat.ts`):
+  entrades, intents fallits, bloquejos i canvis de contrasenya o d'usuaris. L'administrador
+  la veu a Configuració › Seguretat. Es guarda 180 dies.
 
 ---
 
@@ -325,13 +329,26 @@ Els dos camins d'escriptura conflueixen a la mateixa funció de `src/lib/db/[dom
   `docs/db-schema.md` §7.1.
 - **Transport**: navegador ↔ Vercel fa servir intercanvi de claus postquàntic
   (`X25519MLKEM768`). Vercel ↔ Supabase encara és clàssic (`X25519`); per això el
-  xifratge es fa abans d'enviar les dades.
-- **Capçaleres** (`next.config.ts`): CSP `frame-ancestors 'none'`, `X-Frame-Options:
-  DENY`, `nosniff`, `Referrer-Policy` i `Permissions-Policy`; sense `X-Powered-By`.
+  xifratge es fa abans d'enviar les dades. La connexió amb la base de dades exigeix TLS i
+  comprova el certificat (`configConnexio`, `src/lib/db/pool.ts`), digui el que digui la URL.
+- **Capçaleres** (`next.config.ts`): HSTS, `X-Frame-Options: DENY`, `nosniff`,
+  `Referrer-Policy` i `Permissions-Policy`; sense `X-Powered-By`. `/api` respon sempre amb
+  `Cache-Control: private, no-store`.
+- **Content-Security-Policy** (`src/middleware.ts`): només s'executen els scripts amb el
+  nonce de cada petició. Per això cap pàgina es genera per endavant (`connection()` al
+  layout arrel). Un script, tipus de lletra o servei extern nou s'hi ha d'afegir.
+- **CSRF**: cookies `HttpOnly`, `Secure` i `SameSite=Lax`, i el middleware rebutja amb 403
+  tota petició que canvia dades si ve d'un altre origen. No hi ha cap capçalera CORS: cap
+  altra web pot llegir l'API.
+- **Límit de peticions** (`src/lib/auth/limit.ts`): login, 40 intents per IP i 20 per email
+  cada 15 minuts; recuperació de contrasenya, 10 per IP i hora. El recompte és a la BD,
+  compartit entre servidors. L'API, 600 peticions per minut i compte, comptades a la
+  memòria de cada servidor.
 - **Redireccions**: el paràmetre `from` del login només admet rutes internes
   (`src/features/auth/safe-redirect.ts`).
 - **Base de dades**: Data API de Supabase desactivada, `anon`/`authenticated` sense cap
   permís, RLS activa a totes les taules (sense polítiques per a aquests rols). L'app
   es connecta amb el rol de servei.
-- **Contrasenyes**: bcrypt; bloqueig temporal per intents fallits; enllaços de
+- **Contrasenyes**: bcrypt; bloqueig de 15 minuts després de 5 intents fallits, igual tant si
+  l'email existeix com si no; enllaços de
   recuperació de 30 minuts, d'un sol ús, desats només com a hash SHA-256.

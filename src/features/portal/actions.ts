@@ -3,6 +3,7 @@
 import { isIP } from 'node:net';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
 
 import { verifyPortalToken } from '@/lib/auth/jwt';
 import {
@@ -90,14 +91,17 @@ export async function recuperarPortalAction(_prev: RecuperacioState, formData: F
   const parsed = sollicitarRecuperacioSchema.safeParse({ email });
   if (!parsed.success) return { email, fields: zodFieldErrors(parsed.error) };
 
-  try {
-    for (const { token, agencia } of await sollicitarRecuperacioPortal(parsed.data.email)) {
-      await enviarRecuperacioPortal(parsed.data.email, agencia, token);
+  const meta = await metaPeticio();
+  // Després de respondre: ni la resposta ni el temps que tarda revelen si l'email existeix.
+  after(async () => {
+    try {
+      for (const { token, agencia } of await sollicitarRecuperacioPortal(parsed.data.email, meta)) {
+        await enviarRecuperacioPortal(parsed.data.email, agencia, token);
+      }
+    } catch (error) {
+      registrarError('Error en recuperar la contrasenya del portal', error);
     }
-  } catch (error) {
-    // La resposta és la mateixa: un error no ha de revelar si l'email existeix.
-    registrarError('Error en recuperar la contrasenya del portal', error);
-  }
+  });
   return { enviat: true, email: parsed.data.email };
 }
 

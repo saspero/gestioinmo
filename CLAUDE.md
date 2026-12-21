@@ -170,7 +170,7 @@ DATABASE_URL_DEV=postgresql://...
 JWT_SECRET=...
 DATA_ENCRYPTION_KEY=...   # 32 bytes aleatoris en base64
 NEXT_PUBLIC_APP_URL=http://localhost:3000
-RESEND_API_KEY=...   # opcional: sense, els correus van al registre del servidor
+RESEND_API_KEY=...   # opcional: sense, no s'envien correus (en local surten a la consola)
 EMAIL_FROM=...       # ex: Gestinmo <no-reply@domini.cat>, d'un domini verificat a Resend
 
 # .env.example (cometre sense valors)
@@ -213,8 +213,8 @@ Si estàs llegint aquest fitxer com a agent de Claude Code:
 | Definició d'agents | ✅ Completat |
 | Requirements | ✅ Completat |
 | Arquitectura | ✅ Completat |
-| BDD / Migracions | ✅ Completat (`001`-`027` aplicades a Supabase; `012`, `014`, `016`, `025` i `026` són globals) |
-| Auth | ✅ Login, logout, sessions, RBAC, alta de tenants, canvi de contrasenya (`/compte`, obligatori amb una contrasenya temporal) i restabliment per l'administrador. Recuperació per correu (`/recuperar`, enllaç de 30 minuts d'un sol ús). Renovació lliscant de la sessió mentre hi ha activitat |
+| BDD / Migracions | ✅ Completat (`001`-`028` aplicades a Supabase; `012`, `014`, `016`, `025`, `026` i `028` són globals) |
+| Auth | ✅ Login, logout, sessions, RBAC, alta de tenants, canvi de contrasenya (`/compte`, obligatori amb una contrasenya temporal) i restabliment per l'administrador. Recuperació per correu (`/recuperar`, enllaç de 30 minuts d'un sol ús). Renovació lliscant de la sessió mentre hi ha activitat. Límit d'intents per IP i per email, i activitat de seguretat a Configuració › Seguretat (docs/architecture.md §10) |
 | Mòduls funcionals | ✅ Mòduls 1-8 fets, amb la pestanya Informes (8 informes en pantalla, PDF i CSV). Propietaris i inquilins físics o jurídics. Documents adjunts (fins a 10 MB, xifrats a l'aplicació amb AES-256-GCM) a propietats, persones, contractes i incidències. Liquidacions als propietaris (Pagaments › Liquidacions) i Despeses |
 | Tests | 🟡 `src/lib` i tots els endpoints de `src/app/api` coberts (unitaris + integració amb PostgreSQL real). Falten els components |
 | Deploy | ✅ Producció a Vercel, cada merge a `main` desplega |

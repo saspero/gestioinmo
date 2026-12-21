@@ -6,6 +6,7 @@ import type { NextRequest, NextResponse } from 'next/server';
 import type { PoolClient } from 'pg';
 import { apiError } from '../../../../lib/errors';
 import { verifyPortalToken } from '../../../../lib/auth/jwt';
+import { dinsDelLimitApi } from '../../../../lib/auth/limit';
 import { PORTAL_COOKIE_NAME, sessioPortalVigent, type SessioPortal } from '../../../../lib/auth/portal';
 import { withPortalContext } from '../../../../lib/auth/tenant-context';
 import { obtenirInquiliPortal, type InquiliPortal } from '../../../../lib/db/portal';
@@ -26,6 +27,9 @@ export function ambPortal(
   return runHandler(async () => {
     const token = request.cookies.get(PORTAL_COOKIE_NAME)?.value;
     const payload = token ? await verifyPortalToken(token) : null;
+    if (payload && !dinsDelLimitApi(payload.sub)) {
+      return apiError('TOO_MANY_REQUESTS', 'Massa peticions seguides. Espera un minut i torna-ho a provar.');
+    }
     const sessio = payload && (await sessioPortalVigent(payload));
     if (!sessio) return apiError('UNAUTHORIZED', 'La sessió ha caducat. Torna a entrar al portal.');
 

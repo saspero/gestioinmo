@@ -3,6 +3,8 @@
 // Caduca als 30 minuts i només es pot fer servir un cop.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { registrarUsuari } from '../db/seguretat';
+import { dinsDelLimit } from './limit';
 import { getAuthPool } from './tenant-context';
 import { hashPassword } from './password';
 import type { LoginMeta } from './session';
@@ -31,6 +33,8 @@ export async function sollicitarRecuperacio(
   email: string,
   meta: LoginMeta = {}
 ): Promise<SollicitudRecuperacio | null> {
+  if (!(await dinsDelLimit('recuperacioIp', meta.ipAddress))) return null;
+
   const pool = getAuthPool();
   const { rows } = await pool.query<{ id: string; email: string; nom: string; recents: number }>(
     `SELECT tu.id, tu.email, tu.nom,
@@ -88,7 +92,11 @@ export async function tokenRecuperacioVigent(token: string): Promise<boolean> {
  * (qui té accés al correu és el titular) i tanca totes les sessions obertes.
  */
 export async function restablirAmbToken(token: string, nova: string): Promise<boolean> {
+  // Abans de calcular el hash, que és lent: un token inventat no ha de costar res.
+  if (!(await tokenRecuperacioVigent(token))) return false;
+
   const nouHash = await hashPassword(nova);
+  let usuariId: string;
   const client = await getAuthPool().connect();
   try {
     await client.query('BEGIN');
@@ -120,11 +128,14 @@ export async function restablirAmbToken(token: string, nova: string): Promise<bo
       [reset.tenant_user_id]
     );
     await client.query('COMMIT');
-    return true;
+    usuariId = reset.tenant_user_id;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
     client.release();
   }
+
+  await registrarUsuari('contrasenya_recuperada', usuariId);
+  return true;
 }

@@ -33,6 +33,7 @@ export async function crearBdTest(adminUrl: string): Promise<{ url: string; elim
   await client.query(await sql('016_programar_pagaments_vencuts.sql'));
   await client.query(await sql('025_recuperacio_contrasenya.sql'));
   await client.query(await sql('026_portal_llogater.sql'));
+  await client.query(await sql('028_seguretat_limits_activitat.sql'));
   await client.end();
 
   return {

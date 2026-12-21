@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/use-toast';
+import type { Esdeveniment } from '@/lib/db/seguretat';
 import type { TenantConfig, UsuariIntern } from '@/lib/db/usuaris';
 import {
   canviarEstatUsuariAction,
@@ -19,6 +20,7 @@ import {
   restablirContrasenyaAction,
   type ConfigState,
 } from '../actions';
+import { SeguretatSection } from './seguretat-section';
 
 const ETIQUETES_ROL: Record<UsuariIntern['rol'], string> = {
   admin: 'Administrador',
@@ -215,9 +217,10 @@ interface ConfiguracioViewProps {
   tenant: TenantConfig;
   usuaris: UsuariIntern[];
   usuariActualId: string;
+  esdeveniments: Esdeveniment[];
 }
 
-export function ConfiguracioView({ tenant, usuaris, usuariActualId }: ConfiguracioViewProps) {
+export function ConfiguracioView({ tenant, usuaris, usuariActualId, esdeveniments }: ConfiguracioViewProps) {
   const [tab, setTab] = React.useState('agencia');
 
   return (
@@ -225,12 +228,16 @@ export function ConfiguracioView({ tenant, usuaris, usuariActualId }: Configurac
       <TabsList>
         <TabsTrigger value="agencia">Agència</TabsTrigger>
         <TabsTrigger value="usuaris">Usuaris</TabsTrigger>
+        <TabsTrigger value="seguretat">Seguretat</TabsTrigger>
       </TabsList>
       <TabsContent value="agencia" className="pt-4">
         <AgenciaForm tenant={tenant} />
       </TabsContent>
       <TabsContent value="usuaris" className="pt-4">
         <UsuarisSection usuaris={usuaris} usuariActualId={usuariActualId} />
+      </TabsContent>
+      <TabsContent value="seguretat" className="pt-4">
+        <SeguretatSection esdeveniments={esdeveniments} />
       </TabsContent>
     </Tabs>
   );

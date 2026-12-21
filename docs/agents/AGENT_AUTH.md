@@ -12,7 +12,8 @@ qui està autenticat.
 ## Estat actual del codi (desembre de 2026)
 
 - A més dels fitxers de sota, `src/lib/auth/` té `recuperacio.ts` i
-  `recuperacio-constants.ts` (enllaç de recuperació per correu, 30 minuts, un sol ús).
+  `recuperacio-constants.ts` (enllaç de recuperació per correu, 30 minuts, un sol ús) i
+  `limit.ts` (límit d'intents i de peticions).
 - El middleware només verifica la signatura i l'`exp` del JWT i força `/compte` si cal
   canviar la contrasenya. La revocació i la renovació lliscant de la sessió es comproven
   al servidor amb `sessioVigent`, des de `authenticate` (`src/app/api/_lib/auth.ts`) i

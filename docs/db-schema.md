@@ -66,6 +66,7 @@ Hi ha dos tipus de migració:
 | `025_recuperacio_contrasenya` | Global | `public.tenant_user_password_resets` |
 | `026_portal_llogater` | Global | `public.portal_accessos`, `portal_sessions`, `portal_enllacos` |
 | `027_portal_visibilitat` | Tenant | Què veu l'inquilí: `incidencies.origen_portal` i `visible_llogater` a comentaris i documents |
+| `028_seguretat_limits_activitat` | Global | `public.limit_peticions`, `public.esdeveniments_seguretat` i la seva neteja nocturna |
 
 **Afegir una migració nova**: si és de tenant, s'afegeix a `MIGRACIONS_TENANT`
 (`src/lib/db/tenants.ts`) perquè la rebin els tenants nous; si és global, a
@@ -233,6 +234,15 @@ Accés dels inquilins al portal. `persona_id` és de `tenant_{uuid}.persones`, i
 `revoked_at`) és l'equivalent de §3.3. `portal_enllacos` (`acces_id`, `tipus`:
 `invitacio` o `recuperacio`, `token_hash`, `expires_at`, `used_at`) ho és de §3.3b: una
 invitació val 7 dies i una recuperació 30 minuts. Crear un enllaç anul·la els anteriors.
+
+### 3.3d `public.limit_peticions` / `esdeveniments_seguretat` — 028_seguretat_limits_activitat.sql
+
+`limit_peticions` (`clau` PK, `intents`, `finestra_fins`) compta els intents de login i de
+recuperació. `clau` és l'acció i un HMAC de la IP o de l'email, mai el valor en clar.
+
+`esdeveniments_seguretat`: `tenant_id`, `tipus` (vegeu `TIPUS_ESDEVENIMENT`), el compte
+afectat (`usuari_id`, o `persona_id` si és un inquilí del portal, sense FK), `autor_id` si ho
+ha fet un administrador, `ip_address` i `created_at`.
 
 ### 3.4 `propietats` — 003_propietats.sql (schema de tenant)
 
@@ -592,6 +602,9 @@ UTC. La migració global `016_programar_pagaments_vencuts.sql` crea
 `public.marcar_pagaments_vencuts_tots_tenants()`, que recorre `public.tenants` i crida la
 funció de cada schema, i la programa amb `pg_cron` (tasca `gestinmo-pagaments-vencuts`).
 Els tenants nous hi entren sols. On no hi ha `pg_cron` (CI, local) la programació se salta.
+
+`public.netejar_dades_seguretat()` (`028`) s'executa cada nit a les 03:30 UTC (tasca
+`gestinmo-neteja-seguretat`): esborra els recomptes caducats i l'activitat de més de 180 dies.
 
 Per comprovar-ne les execucions a Supabase:
 

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+import { registrarUsuari } from '../db/seguretat';
 import { emailOcult, logger } from '../logger';
+import { dinsDelLimit } from './limit';
 import { getAuthPool } from './tenant-context';
 import { hashPassword, verifyPassword } from './password';
 import { signToken, verifyToken, type JwtPayload } from './jwt';
@@ -59,6 +61,12 @@ function getDummyHash(): Promise<string> {
  */
 export async function login(email: string, plainPassword: string, meta: LoginMeta = {}): Promise<LoginResult> {
   const pool = getAuthPool();
+  const bloquejat = (): LoginResult => ({
+    ok: false,
+    reason: 'account_locked',
+    lockedUntil: new Date(Date.now() + BLOQUEIG_MINUTS * 60_000),
+  });
+  if (!(await dinsDelLimit('loginIp', meta.ipAddress)) || !(await dinsDelLimit('loginEmail', email))) return bloquejat();
 
   const { rows } = await pool.query<TenantUserRow>(
     `SELECT tu.id, tu.tenant_id, tu.password_hash, tu.rol, tu.actiu,
@@ -76,6 +84,8 @@ export async function login(email: string, plainPassword: string, meta: LoginMet
   if (!user) {
     await verifyPassword(plainPassword, await getDummyHash());
     logger.warn('Login rebutjat: usuari inexistent', { email: emailOcult(email), ip: meta.ipAddress });
+    // Es bloqueja als mateixos intents que un compte real: així no se'n distingeix.
+    if (!(await dinsDelLimit('loginInexistent', email))) return bloquejat();
     return { ok: false, reason: 'invalid_credentials' };
   }
 
@@ -93,7 +103,8 @@ export async function login(email: string, plainPassword: string, meta: LoginMet
 
   const passwordValid = await verifyPassword(plainPassword, user.password_hash);
   if (!passwordValid) {
-    await registrarIntentFallit(pool, user.id);
+    const bloqueja = await registrarIntentFallit(pool, user.id);
+    await registrarUsuari(bloqueja ? 'compte_bloquejat' : 'entrada_fallida', user.id, { ip: meta.ipAddress });
     logger.warn('Login rebutjat: contrasenya incorrecta', { usuariId: user.id, ip: meta.ipAddress });
     return { ok: false, reason: 'invalid_credentials' };
   }
@@ -104,6 +115,8 @@ export async function login(email: string, plainPassword: string, meta: LoginMet
       WHERE id = $1`,
     [user.id]
   );
+
+  await registrarUsuari('entrada', user.id, { ip: meta.ipAddress });
 
   const { token } = await createSession(
     { id: user.id, tenantId: user.tenant_id, rol: user.rol, canviContrasenya: user.canvi_contrasenya_obligatori },
@@ -120,16 +133,21 @@ export async function login(email: string, plainPassword: string, meta: LoginMet
   return { ok: true, token, payload };
 }
 
-/** El recompte es fa a la BD: amb peticions simultànies, cap intent es queda sense comptar. */
-async function registrarIntentFallit(pool: Pool, tenantUserId: string): Promise<void> {
-  await pool.query(
+/**
+ * El recompte es fa a la BD: amb peticions simultànies, cap intent es queda sense comptar.
+ * Diu si aquest intent ha bloquejat el compte.
+ */
+async function registrarIntentFallit(pool: Pool, tenantUserId: string): Promise<boolean> {
+  const { rows } = await pool.query<{ bloquejat: boolean }>(
     `UPDATE public.tenant_users
-        SET intents_fallits = intents_fallits + 1,
+        SET intents_fallits = CASE WHEN intents_fallits + 1 >= $2 THEN 0 ELSE intents_fallits + 1 END,
             bloquejat_fins = CASE WHEN intents_fallits + 1 >= $2 THEN now() + make_interval(mins => $3)
                                   ELSE bloquejat_fins END
-      WHERE id = $1`,
+      WHERE id = $1
+      RETURNING COALESCE(bloquejat_fins > now(), false) AS bloquejat`,
     [tenantUserId, MAX_INTENTS_FALLITS, BLOQUEIG_MINUTS]
   );
+  return rows[0]?.bloquejat ?? false;
 }
 
 interface CreateSessionUser {
@@ -211,7 +229,7 @@ export async function canviarContrasenya(
   if (user.bloquejat_fins && user.bloquejat_fins.getTime() > Date.now()) return 'compte_bloquejat';
 
   if (!(await verifyPassword(actual, user.password_hash))) {
-    await registrarIntentFallit(pool, tenantUserId);
+    if (await registrarIntentFallit(pool, tenantUserId)) await registrarUsuari('compte_bloquejat', tenantUserId);
     return 'contrasenya_incorrecta';
   }
 
@@ -239,6 +257,7 @@ export async function canviarContrasenya(
     client.release();
   }
 
+  await registrarUsuari('contrasenya_canviada', tenantUserId);
   return 'ok';
 }
 

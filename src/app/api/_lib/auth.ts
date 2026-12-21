@@ -5,6 +5,7 @@
 
 import type { NextRequest } from 'next/server';
 import { verifyToken, type JwtPayload } from '../../../lib/auth/jwt';
+import { dinsDelLimitApi } from '../../../lib/auth/limit';
 import { AUTH_COOKIE_NAME, sessioVigent } from '../../../lib/auth/session';
 import { can, type Modul, type Accio } from '../../../lib/auth/rbac';
 import { apiError } from '../../../lib/errors';
@@ -20,6 +21,9 @@ export async function authenticate(request: NextRequest): Promise<AuthResult> {
   const payload = await verifyToken(token);
   if (!payload) {
     return { ok: false, response: apiError('UNAUTHORIZED', 'Sessió no vàlida o expirada.') };
+  }
+  if (!dinsDelLimitApi(payload.sub)) {
+    return { ok: false, response: apiError('TOO_MANY_REQUESTS', "Massa peticions seguides. Espera un minut i torna-ho a provar.") };
   }
   // Una cookie robada no ha de valer després de tancar la sessió o desactivar l'usuari.
   const vigent = await sessioVigent(payload);

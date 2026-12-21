@@ -7,6 +7,7 @@ export default defineConfig({
   test: {
     // Les proves d'integració xifren contrasenyes amb bcrypt de debò: en paral·lel són lentes.
     testTimeout: 30_000,
+    hookTimeout: 60_000,
     environment: 'jsdom',
     globals: true,
     include: ['tests/**/*.test.{ts,tsx}'],
