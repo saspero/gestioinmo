@@ -45,7 +45,7 @@ Coincident amb l'estructura d'`docs/architecture.md` §2 (`src/app/(dashboard)/*
 | Incidències | `/incidencies` | `/incidencies` | `/incidencies/[id]` | `/incidencies/nou` | — |
 | Dashboard | `/dashboard` | — (és el propi dashboard) | — | — | Pantalla d'inici |
 | Informes | `/informes` | `/informes` (llista dels 8 informes) | `/informes/[informe]` | — | PDF i CSV de cada informe |
-| Configuració (Auth & Multitenancy, 3.1) | `/configuracio` | — | — | — | Dades del tenant, usuaris interns |
+| Configuració (Auth & Multitenancy, 3.1) | `/configuracio` | — | — | — | Dades del tenant, usuaris interns, activitat de seguretat |
 | Portal del llogater | `/portal` | — | `/portal/incidencies/[id]` | `/portal/incidencies/nova` | `/portal/rebuts`, `/portal/incidencies`, `/portal/documents`, `/portal/compte`; vegeu §3.9 |
 
 ---

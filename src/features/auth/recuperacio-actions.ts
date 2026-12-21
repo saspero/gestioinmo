@@ -3,6 +3,7 @@
 import { isIP } from 'node:net';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
 
 import { MINUTS_VALIDESA_RECUPERACIO, restablirAmbToken, sollicitarRecuperacio } from '@/lib/auth/recuperacio';
 import { enviarCorreu, urlApp } from '@/lib/email';
@@ -30,29 +31,31 @@ export async function sollicitarRecuperacioAction(
   if (!parsed.success) return { email, fields: zodFieldErrors(parsed.error) };
 
   const ip = (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim();
-  try {
-    const sollicitud = await sollicitarRecuperacio(parsed.data.email, { ipAddress: ip && isIP(ip) ? ip : undefined });
-    if (sollicitud) {
-      const enllac = `${urlApp()}/restablir?token=${sollicitud.token}`;
-      await enviarCorreu({
-        to: sollicitud.email,
-        subject: 'Recupera la teva contrasenya de Gestinmo',
-        text: [
-          `Hola, ${sollicitud.nom}:`,
-          '',
-          'Algú ha demanat canviar la contrasenya del teu compte de Gestinmo. Per triar-ne una de nova, obre aquest enllaç:',
-          '',
-          enllac,
-          '',
-          `L'enllaç caduca d'aquí ${MINUTS_VALIDESA_RECUPERACIO} minuts i només es pot fer servir un cop.`,
-          "Si no ho has demanat tu, ignora aquest correu: la teva contrasenya no canviarà.",
-        ].join('\n'),
-      });
+  // Després de respondre: ni la resposta ni el temps que tarda revelen si l'email existeix.
+  after(async () => {
+    try {
+      const sollicitud = await sollicitarRecuperacio(parsed.data.email, { ipAddress: ip && isIP(ip) ? ip : undefined });
+      if (sollicitud) {
+        const enllac = `${urlApp()}/restablir?token=${sollicitud.token}`;
+        await enviarCorreu({
+          to: sollicitud.email,
+          subject: 'Recupera la teva contrasenya de Gestinmo',
+          text: [
+            `Hola, ${sollicitud.nom}:`,
+            '',
+            'Algú ha demanat canviar la contrasenya del teu compte de Gestinmo. Per triar-ne una de nova, obre aquest enllaç:',
+            '',
+            enllac,
+            '',
+            `L'enllaç caduca d'aquí ${MINUTS_VALIDESA_RECUPERACIO} minuts i només es pot fer servir un cop.`,
+            "Si no ho has demanat tu, ignora aquest correu: la teva contrasenya no canviarà.",
+          ].join('\n'),
+        });
+      }
+    } catch (error) {
+      registrarError('Error en sol·licitar la recuperació de contrasenya', error);
     }
-  } catch (error) {
-    // La resposta és la mateixa: un error no ha de revelar si l'email existeix.
-    registrarError('Error en sol·licitar la recuperació de contrasenya', error);
-  }
+  });
 
   return { enviat: true, email: parsed.data.email };
 }

@@ -6,7 +6,9 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { hashCerca } from '../crypto/xifratge';
 import { BusinessRuleError } from '../db/business-error';
+import { registrarPortal } from '../db/seguretat';
 import { signPortalToken, type PortalJwtPayload } from './jwt';
+import { dinsDelLimit } from './limit';
 import { hashPassword, verifyPassword } from './password';
 import {
   DIES_VALIDESA_INVITACIO,
@@ -165,7 +167,12 @@ export async function revocarPortal(tenantId: string, personaId: string): Promis
  * crida ha de respondre igual encara que no n'hi hagi cap, perquè no es pugui saber quins
  * emails hi ha.
  */
-export async function sollicitarRecuperacioPortal(email: string): Promise<{ token: string; agencia: string }[]> {
+export async function sollicitarRecuperacioPortal(
+  email: string,
+  meta: LoginMeta = {}
+): Promise<{ token: string; agencia: string }[]> {
+  if (!(await dinsDelLimit('recuperacioIp', meta.ipAddress))) return [];
+
   const { rows } = await getAuthPool().query<{ id: string; agencia: string }>(
     `SELECT a.id, t.nom AS agencia
        FROM public.portal_accessos a JOIN public.tenants t ON t.id = a.tenant_id
@@ -211,6 +218,9 @@ export async function triarContrasenyaPortal(
   nova: string,
   meta: LoginMeta = {}
 ): Promise<SessioPortalNova | null> {
+  // Abans de calcular el hash, que és lent: un token inventat no ha de costar res.
+  if (!(await enllacPortalVigent(token))) return null;
+
   const passwordHash = await hashPassword(nova);
   const acces = await enTransaccio(async (client) => {
     const { rows } = await client.query<{ enllacId: string; id: string; tenantId: string }>(
@@ -228,7 +238,9 @@ export async function triarContrasenyaPortal(
     await tancarSessions(client, trobat.id);
     return trobat;
   });
-  return acces ? crearSessioPortal(acces.id, acces.tenantId, meta) : null;
+  if (!acces) return null;
+  await registrarPortal('contrasenya_canviada', acces.id, meta.ipAddress);
+  return crearSessioPortal(acces.id, acces.tenantId, meta);
 }
 
 // --- Login i sessió ---
@@ -261,6 +273,10 @@ let hashFals: Promise<string> | undefined;
  * contrasenya incorrecta.
  */
 export async function loginPortal(email: string, password: string, meta: LoginMeta = {}): Promise<LoginPortalResult> {
+  if (!(await dinsDelLimit('loginIp', meta.ipAddress)) || !(await dinsDelLimit('loginEmail', `portal:${email}`))) {
+    return { ok: false, reason: 'account_locked' };
+  }
+
   const pool = getAuthPool();
   const { rows } = await pool.query<{ id: string; tenantId: string; passwordHash: string; bloquejat: boolean }>(
     `SELECT id, tenant_id AS "tenantId", password_hash AS "passwordHash",
@@ -277,6 +293,8 @@ export async function loginPortal(email: string, password: string, meta: LoginMe
     // Mateix temps de resposta que amb un email existent.
     hashFals ??= hashPassword('valor-fixe-nomes-per-normalitzar-el-temps-de-resposta');
     await verifyPassword(password, await hashFals);
+    // Es bloqueja als mateixos intents que un compte real: així no se'n distingeix.
+    if (!(await dinsDelLimit('loginInexistent', `portal:${email}`))) return { ok: false, reason: 'account_locked' };
     return { ok: false, reason: 'invalid_credentials' };
   }
 
@@ -286,22 +304,25 @@ export async function loginPortal(email: string, password: string, meta: LoginMe
       `UPDATE public.portal_accessos SET intents_fallits = 0, bloquejat_fins = NULL, ultim_login = now() WHERE id = $1`,
       [acces.id]
     );
+    await registrarPortal('entrada', acces.id, meta.ipAddress);
     return { ok: true, ...(await crearSessioPortal(acces.id, acces.tenantId, meta)) };
   }
 
-  await registrarIntentsFallits(disponibles.map((x) => x.id));
+  await registrarIntentsFallits(disponibles.map((x) => x.id), meta.ipAddress);
   return { ok: false, reason: 'invalid_credentials' };
 }
 
-async function registrarIntentsFallits(accessos: string[]): Promise<void> {
-  await getAuthPool().query(
+async function registrarIntentsFallits(accessos: string[], ip?: string): Promise<void> {
+  const { rows } = await getAuthPool().query<{ id: string; bloquejat: boolean }>(
     `UPDATE public.portal_accessos
         SET intents_fallits = CASE WHEN intents_fallits + 1 >= $2 THEN 0 ELSE intents_fallits + 1 END,
             bloquejat_fins = CASE WHEN intents_fallits + 1 >= $2 THEN now() + make_interval(mins => $3)
                                   ELSE bloquejat_fins END
-      WHERE id = ANY($1::uuid[])`,
+      WHERE id = ANY($1::uuid[])
+      RETURNING id, COALESCE(bloquejat_fins > now(), false) AS bloquejat`,
     [accessos, MAX_INTENTS_FALLITS, BLOQUEIG_MINUTS]
   );
+  for (const { id, bloquejat } of rows) await registrarPortal(bloquejat ? 'compte_bloquejat' : 'entrada_fallida', id, ip);
 }
 
 export interface SessioPortal {
@@ -362,5 +383,6 @@ export async function canviarContrasenyaPortal(
       [sessio.accesId, sessio.jti]
     );
   });
+  await registrarPortal('contrasenya_canviada', sessio.accesId);
   return 'ok';
 }

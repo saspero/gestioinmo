@@ -14,6 +14,7 @@ import {
   crearUsuari,
   restablirContrasenyaUsuari,
 } from '@/lib/db/usuaris';
+import { registrarUsuari } from '@/lib/db/seguretat';
 import { logger } from '@/lib/logger';
 import { zodFieldErrors } from '@/lib/validations/common';
 import { actualitzarTenantSchema, crearUsuariSchema } from '@/lib/validations/configuracio';
@@ -69,7 +70,8 @@ export async function crearUsuariAction(_prev: ConfigState, formData: FormData):
   const passwordTemporal = randomBytes(12).toString('base64url');
 
   try {
-    await crearUsuari(payload.tenant_id, parsed.data, await hashPassword(passwordTemporal));
+    const id = await crearUsuari(payload.tenant_id, parsed.data, await hashPassword(passwordTemporal));
+    await registrarUsuari('usuari_creat', id, { autorId: payload.sub });
   } catch (error) {
     if (error instanceof BusinessRuleError) return { error: error.message };
     registrarError("Error en crear l'usuari", error);
@@ -95,6 +97,7 @@ export async function restablirContrasenyaAction(usuariId: string): Promise<Conf
     const trobat = await restablirContrasenyaUsuari(payload.tenant_id, usuariId, await hashPassword(passwordTemporal));
     if (!trobat) return { error: 'Usuari no trobat.' };
     await revokeAllSessions(usuariId);
+    await registrarUsuari('contrasenya_restablerta', usuariId, { autorId: payload.sub });
   } catch (error) {
     registrarError('Error en restablir la contrasenya', error);
     return ERROR_GENERIC;
@@ -115,6 +118,7 @@ export async function canviarEstatUsuariAction(usuariId: string, actiu: boolean)
     const trobat = await canviarEstatUsuari(payload.tenant_id, usuariId, actiu);
     if (!trobat) return { error: 'Usuari no trobat.' };
     if (!actiu) await revokeAllSessions(usuariId);
+    await registrarUsuari(actiu ? 'usuari_reactivat' : 'usuari_desactivat', usuariId, { autorId: payload.sub });
   } catch (error) {
     registrarError("Error en canviar l'estat de l'usuari", error);
     return ERROR_GENERIC;

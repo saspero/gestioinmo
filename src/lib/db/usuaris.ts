@@ -56,7 +56,7 @@ export async function llistarUsuaris(tenantId: string): Promise<UsuariIntern[]> 
   return rows;
 }
 
-export async function crearUsuari(tenantId: string, input: CrearUsuari, passwordHash: string): Promise<void> {
+export async function crearUsuari(tenantId: string, input: CrearUsuari, passwordHash: string): Promise<string> {
   const pool = getDomainPool();
 
   // El login cerca per email a tots els tenants i es queda amb el més antic
@@ -66,11 +66,13 @@ export async function crearUsuari(tenantId: string, input: CrearUsuari, password
     throw new BusinessRuleError('Aquest email ja està en ús.');
   }
 
-  await pool.query(
+  const { rows: creats } = await pool.query<{ id: string }>(
     `INSERT INTO public.tenant_users (tenant_id, email, password_hash, nom, cognoms, rol, canvi_contrasenya_obligatori)
-     VALUES ($1, $2, $3, $4, $5, $6, true)`,
+     VALUES ($1, $2, $3, $4, $5, $6, true)
+     RETURNING id`,
     [tenantId, input.email, passwordHash, input.nom, input.cognoms ?? null, input.rol]
   );
+  return creats[0].id;
 }
 
 /**

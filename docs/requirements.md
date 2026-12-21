@@ -68,6 +68,7 @@ Llegenda: `T` = total (lectura + escriptura), `L` = només lectura, `-` = sense 
 - L'administrador pot desactivar o eliminar usuaris.
   - Implementat: desactivar i tornar a activar. No s'eliminen usuaris (l'auditoria en conserva la referència).
 - L'administrador pot configurar paràmetres del tenant (nom d'agència, dades fiscals, expiració de sessió JWT).
+  - Implementat a Configuració › Seguretat: últims 100 moviments dels comptes (entrades, intents fallits, bloquejos i canvis de contrasenya o d'usuaris), també els dels inquilins al portal.
   - Implementat a Configuració › Agència: nom, NIF/CIF, adreça fiscal i minuts d'expiració de la sessió.
 - L'administrador pot restablir la contrasenya d'un usuari: se'n genera una de temporal, que l'usuari ha de canviar en entrar.
 - L'usuari pot canviar la seva contrasenya a "El meu compte" (`/compte`).
