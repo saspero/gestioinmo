@@ -27,6 +27,12 @@ function write(level: LogLevel, message: string, context?: LogContext): void {
   else console.log(line);
 }
 
+/** `anna@exemple.cat` -> `a***@exemple.cat`: prou per seguir una pista sense desar l'adreça. */
+export function emailOcult(email: string): string {
+  const arrova = email.lastIndexOf('@');
+  return arrova < 1 ? '***' : `${email[0]}***${email.slice(arrova)}`;
+}
+
 export const logger = {
   debug: (message: string, context?: LogContext) => write('debug', message, context),
   info: (message: string, context?: LogContext) => write('info', message, context),

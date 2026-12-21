@@ -11,6 +11,13 @@ export const categoriaDespesaEnum = z.enum([
   'altres',
 ]);
 
+// La fitxa la mostra com a enllaç: una adreça `javascript:` executaria codi en clicar-la.
+const facturaUrlSchema = z
+  .string()
+  .trim()
+  .max(2000, "L'adreça és massa llarga")
+  .regex(/^(https?:\/\/.+)?$/i, "L'adreça ha de començar per https://");
+
 export const crearDespesaSchema = z.object({
   propietatId: uuidSchema,
   unitatId: uuidSchema.optional(),
@@ -20,7 +27,7 @@ export const crearDespesaSchema = z.object({
   import: z.number().positive(),
   dataDespesa: dateStringSchema,
   proveidor: z.string().trim().optional(),
-  facturaUrl: z.string().trim().optional(),
+  facturaUrl: facturaUrlSchema.optional(),
   repercutiblePropietari: z.boolean().default(true),
   notes: z.string().trim().optional(),
 });
@@ -36,7 +43,7 @@ export const actualitzarDespesaSchema = z.object({
   import: z.number().positive().optional(),
   dataDespesa: dateStringSchema.optional(),
   proveidor: z.string().trim().optional(),
-  facturaUrl: z.string().trim().optional(),
+  facturaUrl: facturaUrlSchema.optional(),
   repercutiblePropietari: z.boolean().optional(),
   notes: z.string().trim().optional(),
 });

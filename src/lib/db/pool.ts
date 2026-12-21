@@ -4,8 +4,10 @@
 // de `src/lib/db/[domini].ts` reben el `client` obert per `withTenantContext` — cap
 // n'obre un de propi — però aquell helper necessita un `Pool` per obtenir connexions.
 
-import { Pool } from 'pg';
+import { rootCertificates } from 'node:tls';
+import { Pool, type PoolConfig } from 'pg';
 import { logger } from '../logger';
+import { SUPABASE_CA } from './supabase-ca';
 
 interface PoolEnvConfig {
   max: number;
@@ -36,13 +38,33 @@ function resolveConnectionString(env: Entorn): string {
   return connectionString;
 }
 
+/**
+ * Fora de l'ordinador local, la connexió va sempre xifrada i amb el certificat comprovat,
+ * digui el que digui la URL: `sslmode` s'hi treu perquè `pg` li donaria prioritat i un
+ * `disable` o `no-verify` deixaria la connexió exposada.
+ */
+export function configConnexio(url: string): Pick<PoolConfig, 'connectionString' | 'ssl'> {
+  const arrova = url.lastIndexOf('@');
+  if (/^(localhost|127\.0\.0\.1|\[::1\])([:/?]|$)/.test(url.slice(arrova + 1))) return { connectionString: url };
+
+  const interrogant = url.indexOf('?', arrova + 1);
+  const base = interrogant === -1 ? url : url.slice(0, interrogant);
+  const parametres = (interrogant === -1 ? '' : url.slice(interrogant + 1))
+    .split('&')
+    .filter((p) => p && !/^(ssl|sslmode|sslrootcert|sslcert|sslkey|sslnegotiation|uselibpqcompat)=/i.test(p));
+  return {
+    connectionString: parametres.length > 0 ? `${base}?${parametres.join('&')}` : base,
+    ssl: { ca: [...rootCertificates, SUPABASE_CA], rejectUnauthorized: true },
+  };
+}
+
 let pool: Pool | undefined;
 
 /** Pool únic per procés per a les queries de domini de `src/lib/db/[domini].ts`. */
 export function getDomainPool(): Pool {
   if (!pool) {
     const env = resolveEnv();
-    pool = new Pool({ connectionString: resolveConnectionString(env), ...POOL_CONFIG[env] });
+    pool = new Pool({ ...configConnexio(resolveConnectionString(env)), ...POOL_CONFIG[env] });
     pool.on('error', (err) => {
       // Mai deixar que una connexió inactiva caiguda pel servidor tombi el procés.
       logger.error('Error inesperat al pool de connexions de domini', { error: err.message });

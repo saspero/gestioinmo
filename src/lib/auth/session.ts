@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+import { emailOcult, logger } from '../logger';
 import { getAuthPool } from './tenant-context';
 import { hashPassword, verifyPassword } from './password';
 import { signToken, verifyToken, type JwtPayload } from './jwt';
@@ -20,7 +21,6 @@ interface TenantUserRow {
   password_hash: string;
   rol: RolUsuari;
   actiu: boolean;
-  intents_fallits: number;
   bloquejat_fins: Date | null;
   canvi_contrasenya_obligatori: boolean;
   jwt_expiracio_minuts: number;
@@ -62,7 +62,7 @@ export async function login(email: string, plainPassword: string, meta: LoginMet
 
   const { rows } = await pool.query<TenantUserRow>(
     `SELECT tu.id, tu.tenant_id, tu.password_hash, tu.rol, tu.actiu,
-            tu.intents_fallits, tu.bloquejat_fins, tu.canvi_contrasenya_obligatori, t.jwt_expiracio_minuts
+            tu.bloquejat_fins, tu.canvi_contrasenya_obligatori, t.jwt_expiracio_minuts
        FROM public.tenant_users tu
        JOIN public.tenants t ON t.id = tu.tenant_id
       WHERE tu.email = $1 AND tu.deleted_at IS NULL
@@ -75,7 +75,7 @@ export async function login(email: string, plainPassword: string, meta: LoginMet
 
   if (!user) {
     await verifyPassword(plainPassword, await getDummyHash());
-    console.warn('[auth] login rebutjat: usuari inexistent', { email });
+    logger.warn('Login rebutjat: usuari inexistent', { email: emailOcult(email), ip: meta.ipAddress });
     return { ok: false, reason: 'invalid_credentials' };
   }
 
@@ -83,7 +83,7 @@ export async function login(email: string, plainPassword: string, meta: LoginMet
   // correcta: sense ella, un compte desactivat no es distingeix d'un d'inexistent.
   if (!user.actiu) {
     const valid = await verifyPassword(plainPassword, user.password_hash);
-    console.warn('[auth] login rebutjat: usuari desactivat', { email });
+    logger.warn('Login rebutjat: usuari desactivat', { usuariId: user.id, ip: meta.ipAddress });
     return { ok: false, reason: valid ? 'account_disabled' : 'invalid_credentials' };
   }
 
@@ -93,8 +93,8 @@ export async function login(email: string, plainPassword: string, meta: LoginMet
 
   const passwordValid = await verifyPassword(plainPassword, user.password_hash);
   if (!passwordValid) {
-    await registrarIntentFallit(pool, user.id, user.intents_fallits);
-    console.warn('[auth] login rebutjat: contrasenya incorrecta', { email });
+    await registrarIntentFallit(pool, user.id);
+    logger.warn('Login rebutjat: contrasenya incorrecta', { usuariId: user.id, ip: meta.ipAddress });
     return { ok: false, reason: 'invalid_credentials' };
   }
 
@@ -120,15 +120,15 @@ export async function login(email: string, plainPassword: string, meta: LoginMet
   return { ok: true, token, payload };
 }
 
-async function registrarIntentFallit(pool: Pool, tenantUserId: string, intentsActuals: number): Promise<void> {
-  const seguentIntents = intentsActuals + 1;
-  const calBloquejar = seguentIntents >= MAX_INTENTS_FALLITS;
+/** El recompte es fa a la BD: amb peticions simultànies, cap intent es queda sense comptar. */
+async function registrarIntentFallit(pool: Pool, tenantUserId: string): Promise<void> {
   await pool.query(
     `UPDATE public.tenant_users
-        SET intents_fallits = $2,
-            bloquejat_fins = CASE WHEN $3 THEN now() + make_interval(mins => $4) ELSE bloquejat_fins END
+        SET intents_fallits = intents_fallits + 1,
+            bloquejat_fins = CASE WHEN intents_fallits + 1 >= $2 THEN now() + make_interval(mins => $3)
+                                  ELSE bloquejat_fins END
       WHERE id = $1`,
-    [tenantUserId, seguentIntents, calBloquejar, BLOQUEIG_MINUTS]
+    [tenantUserId, MAX_INTENTS_FALLITS, BLOQUEIG_MINUTS]
   );
 }
 
@@ -199,8 +199,8 @@ export async function canviarContrasenya(
   jtiActual: string
 ): Promise<CanviContrasenyaResult> {
   const pool = getAuthPool();
-  const { rows } = await pool.query<Pick<TenantUserRow, 'password_hash' | 'intents_fallits' | 'bloquejat_fins'>>(
-    `SELECT password_hash, intents_fallits, bloquejat_fins
+  const { rows } = await pool.query<Pick<TenantUserRow, 'password_hash' | 'bloquejat_fins'>>(
+    `SELECT password_hash, bloquejat_fins
        FROM public.tenant_users
       WHERE id = $1 AND actiu AND deleted_at IS NULL`,
     [tenantUserId]
@@ -211,7 +211,7 @@ export async function canviarContrasenya(
   if (user.bloquejat_fins && user.bloquejat_fins.getTime() > Date.now()) return 'compte_bloquejat';
 
   if (!(await verifyPassword(actual, user.password_hash))) {
-    await registrarIntentFallit(pool, tenantUserId, user.intents_fallits);
+    await registrarIntentFallit(pool, tenantUserId);
     return 'contrasenya_incorrecta';
   }
 

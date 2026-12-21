@@ -22,6 +22,7 @@ const AUTH_COOKIE_NAME = 'gestinmo_session';
 const PORTAL_COOKIE_NAME = 'gestinmo_portal';
 
 const LOGIN_PATH = '/login';
+const RUTES_PUBLIQUES = [LOGIN_PATH, '/recuperar', '/restablir'];
 const PORTAL_LOGIN_PATH = '/portal/login';
 const PORTAL_RUTES_PUBLIQUES = [PORTAL_LOGIN_PATH, '/portal/recuperar', '/portal/activar'];
 const COMPTE_PATH = '/compte';
@@ -38,20 +39,76 @@ const USER_ID_HEADER = 'x-user-id';
 const noAutenticat = () =>
   NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'No autenticat.' } }, { status: 401 });
 
+/**
+ * Un canvi (POST, PUT, PATCH, DELETE) que ve d'una altra web es rebutja (CSRF). Les cookies
+ * `SameSite=Lax` ja no hi viatgen; això hi afegeix una segona barrera. Una petició sense
+ * `Origin` no ve d'un navegador modern i, per tant, no porta la cookie d'una víctima.
+ */
+function vePerUnaAltraWeb(request: NextRequest): boolean {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return false;
+  const origen = request.headers.get('origin');
+  if (!origen) return request.headers.get('sec-fetch-site') === 'cross-site';
+  try {
+    return new URL(origen).host !== (request.headers.get('host') ?? request.nextUrl.host);
+  } catch {
+    return true; // `Origin: null` (iframe aïllat, fitxer local...)
+  }
+}
+
+/**
+ * Només s'executen els scripts que porten el nonce d'aquesta resposta: un script injectat en
+ * una dada no s'executaria. Next.js llegeix el nonce de la capçalera de la petició i el posa
+ * als seus. En desenvolupament, React necessita `eval`.
+ */
+function politicaContingut(nonce: string): string {
+  const dev = process.env.NODE_ENV === 'development';
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    `connect-src 'self'${dev ? ' ws:' : ''}`,
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join('; ');
+}
+
+const continuar = (headers: Headers) => NextResponse.next({ request: { headers } });
+
 /** Portal del llogater: té cookie i login propis, i no val la sessió dels usuaris interns. */
-async function middlewarePortal(request: NextRequest) {
+async function middlewarePortal(request: NextRequest, headers: Headers): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
-  if (PORTAL_RUTES_PUBLIQUES.includes(pathname)) return NextResponse.next();
+  if (PORTAL_RUTES_PUBLIQUES.includes(pathname)) return continuar(headers);
 
   const token = request.cookies.get(PORTAL_COOKIE_NAME)?.value;
-  if (token && (await verifyPortalToken(token))) return NextResponse.next();
+  if (token && (await verifyPortalToken(token))) return continuar(headers);
   return pathname.startsWith('/api/')
     ? noAutenticat()
     : NextResponse.redirect(new URL(PORTAL_LOGIN_PATH, request.url));
 }
 
-export async function middleware(request: NextRequest) {
-  if (/^(\/api)?\/portal(\/|$)/.test(request.nextUrl.pathname)) return middlewarePortal(request);
+export async function middleware(request: NextRequest): Promise<NextResponse> {
+  if (vePerUnaAltraWeb(request)) {
+    return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Petició no permesa.' } }, { status: 403 });
+  }
+
+  const politica = politicaContingut(btoa(crypto.randomUUID()));
+  const headers = new Headers(request.headers);
+  headers.set('content-security-policy', politica);
+  headers.delete(TENANT_ID_HEADER);
+  headers.delete(USER_ID_HEADER);
+
+  const resposta = await autoritzar(request, headers);
+  resposta.headers.set('Content-Security-Policy', politica);
+  return resposta;
+}
+
+async function autoritzar(request: NextRequest, headers: Headers): Promise<NextResponse> {
+  if (/^(\/api)?\/portal(\/|$)/.test(request.nextUrl.pathname)) return middlewarePortal(request, headers);
+  if (RUTES_PUBLIQUES.includes(request.nextUrl.pathname)) return continuar(headers);
 
   const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
   const payload = token ? await verifyToken(token) : null;
@@ -69,10 +126,9 @@ export async function middleware(request: NextRequest) {
   }
 
   if (payload) {
-    const headers = new Headers(request.headers);
     headers.set(TENANT_ID_HEADER, payload.tenant_id);
     headers.set(USER_ID_HEADER, payload.sub);
-    return NextResponse.next({ request: { headers } });
+    return continuar(headers);
   }
 
   const { pathname } = request.nextUrl;
@@ -88,10 +144,10 @@ export async function middleware(request: NextRequest) {
 }
 
 // Protegeix totes les rutes de (dashboard) (arrel inclosa) i app/api/**.
-// Exclou explícitament /login, /recuperar i /restablir (rutes de (auth)), assets estàtics de Next.js,
-// favicon i el manifest/robots públics.
+// Les rutes de (auth) també hi passen, per rebre la CSP, però són públiques
+// (`RUTES_PUBLIQUES`). Exclou els assets estàtics de Next.js, favicon i robots/sitemap.
 export const config = {
   matcher: [
-    '/((?!login|recuperar|restablir|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml).*)',
+    '/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml).*)',
   ],
 };
