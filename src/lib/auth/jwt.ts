@@ -2,6 +2,7 @@
 
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
+import { logger } from '../logger';
 import type { RolUsuari } from './rbac';
 
 export interface JwtPayload {
@@ -25,6 +26,9 @@ const jwtPayloadSchema = z.object({
   exp: z.number(),
 });
 
+// HS256 demana una clau d'almenys 256 bits (RFC 7518 §3.2): una de curta es pot endevinar.
+const BYTES_MINIMS_SECRET = 32;
+
 let cachedSecret: Uint8Array | undefined;
 
 function getJwtSecret(): Uint8Array {
@@ -34,6 +38,9 @@ function getJwtSecret(): Uint8Array {
       throw new Error('JWT_SECRET no configurat.');
     }
     cachedSecret = new TextEncoder().encode(secret);
+    if (cachedSecret.length < BYTES_MINIMS_SECRET) {
+      logger.error(`JWT_SECRET massa curt: cal que tingui almenys ${BYTES_MINIMS_SECRET} caràcters.`);
+    }
   }
   return cachedSecret;
 }

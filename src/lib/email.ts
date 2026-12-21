@@ -1,8 +1,9 @@
 // Enviament de correus. Amb `RESEND_API_KEY` i `EMAIL_FROM` configurats, s'envien amb
-// l'API de Resend. Sense, el correu s'escriu al registre del servidor (Vercel › Logs)
-// perquè l'administrador el pugui fer arribar a mà mentre no hi ha servei de correu.
+// l'API de Resend. Sense, en desenvolupament el correu s'escriu a la consola. En producció
+// només s'hi avisa: el text porta l'enllaç per canviar la contrasenya, i qui pogués llegir
+// el registre podria entrar al compte.
 
-import { logger } from './logger';
+import { emailOcult, logger } from './logger';
 
 export interface Correu {
   to: string;
@@ -20,9 +21,9 @@ export async function enviarCorreu(correu: Correu): Promise<void> {
 
   if (!apiKey || !from) {
     logger.warn('Correu no enviat: falta configurar RESEND_API_KEY i EMAIL_FROM', {
-      to: correu.to,
+      to: emailOcult(correu.to),
       subject: correu.subject,
-      text: correu.text,
+      ...(process.env.NODE_ENV === 'production' ? {} : { text: correu.text }),
     });
     return;
   }
